@@ -1358,6 +1358,7 @@ fn show_other_projects(ui: &SettingsWindow, data: &DataRoot) {
                     OtherProject {
                         name: p.name.into(),
                         tagline: p.tagline.into(),
+                        platforms: p.platforms.into(),
                         url: p.url.into(),
                         has_cover: cover.is_some(),
                         cover: cover.unwrap_or_default(),

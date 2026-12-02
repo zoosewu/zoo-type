@@ -36,6 +36,7 @@ export struct UpdateAction {
 export struct OtherProject {
     name: string,
     tagline: string,
+    platforms: string,      // 「Windows · macOS」
     url: string,
     cover: image,
     has-cover: bool,
@@ -729,7 +730,13 @@ export component SettingsWindow inherits Window {
                 }
                 // 作者的其他專案：分隔線下方，兩欄卡片，點整張卡片開啟 repo
                 if root.other-projects.length > 0: Rectangle { height: 1px; background: Palette.border; }
-                if root.other-projects.length > 0: Text { text: "作者的其他專案"; font-weight: 600; }
+                // 標題旁邊放「查看全部」（apex-code 的作品集頁面，API.md 的要求）
+                if root.other-projects.length > 0: HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "作者的其他專案"; font-weight: 600; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Link { text: "查看全部"; url: "https://zoosewu.github.io/apex-code/"; vertical-alignment: center; open(u) => { root.open-url(u); } }
+                }
                 if root.other-projects.length > 0: GridLayout {
                     spacing: 16px;
                     for project[i] in root.other-projects: Rectangle {
@@ -755,7 +762,9 @@ export component SettingsWindow inherits Window {
                                 alignment: center;
                                 spacing: 2px;
                                 Text { text: project.name; font-weight: 600; color: card.has-hover ? Palette.accent-background : Palette.foreground; }
+                                // 介紹放不下就換行，不截斷
                                 Help { text: project.tagline; width: (TextWidth.full - 16px) / 2 - 90px; }
+                                if project.platforms != "": Text { text: project.platforms; font-size: 11px; color: Palette.foreground.with-alpha(0.5); }
                             }
                         }
                     }

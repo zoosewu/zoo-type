@@ -1,7 +1,8 @@
 //! 「關於」頁的「作者的其他專案」：讀 apex-code 的專案清單 API（兩個平台共用）
 //!
 //! 規範：https://github.com/zoosewu/apex-code/blob/main/docs/API.md 。不認得的欄位或值一律略過；
-//! 清單與封面圖快取一天（GitHub Pages 本身約 10 分鐘）。讀取失敗時整個區塊不顯示。
+//! 清單與封面圖快取一天（GitHub Pages 本身約 10 分鐘），連不上時改用上次的快取。
+//! 讀取失敗又沒有快取時整個區塊不顯示。
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -9,6 +10,8 @@ use std::time::{Duration, SystemTime};
 const API: &str = "https://zoosewu.github.io/apex-code/api/v1/projects.json";
 /// 自己在清單裡的 id（排除）
 const SELF_ID: &str = "zoo-type";
+/// 「查看全部」開啟的作品集頁面
+pub const ALL_URL: &str = "https://zoosewu.github.io/apex-code/";
 const CACHE_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_LIST: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE: u64 = 4 * 1024 * 1024;
@@ -18,6 +21,8 @@ pub struct Project {
     pub name: String,
     /// 一句話介紹（繁體中文，沒有時用英文）
     pub tagline: String,
+    /// 可執行的平台（「Windows · macOS」）；不認得的值略過
+    pub platforms: String,
     /// 點了開啟的網址（repo）
     pub url: String,
     /// 封面圖（下載到快取資料夾）；沒有截圖或下載失敗時是 None
@@ -28,14 +33,17 @@ pub struct Project {
 pub fn fetch(cache: &Path) -> Result<Vec<Project>, String> {
     std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
     let list = cache.join("projects.json");
+    let download = || -> Result<String, String> {
+        let bytes = crate::net::get(API, MAX_LIST)?;
+        let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+        parse(&text)?;
+        let _ = std::fs::write(&list, &text);
+        Ok(text)
+    };
     let json = match fresh(&list) {
         Some(text) => text,
-        None => {
-            let bytes = crate::net::get(API, MAX_LIST)?;
-            let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-            let _ = std::fs::write(&list, &text);
-            text
-        }
+        // 連不上或格式不對：用上次的快取（過期也比不顯示好）
+        None => download().or_else(|e| std::fs::read_to_string(&list).map_err(|_| e))?,
     };
     let mut projects = parse(&json)?;
     for (project, cover_url) in &mut projects {
@@ -78,6 +86,14 @@ fn parse(json: &str) -> Result<Vec<(Project, Option<String>)>, String> {
             let name = p.get("name")?.as_str()?.to_owned();
             let url = p.get("links")?.get("repo")?.as_str()?.to_owned();
             let tagline = p.get("tagline").and_then(text).unwrap_or_default();
+            let platforms = p
+                .get("platforms")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| platform(v.as_str()?))
+                .collect::<Vec<_>>()
+                .join(" · ");
             let cover = p
                 .get("screenshots")
                 .and_then(|s| s.as_array())
@@ -89,6 +105,7 @@ fn parse(json: &str) -> Result<Vec<(Project, Option<String>)>, String> {
                 Project {
                     name,
                     tagline,
+                    platforms,
                     url,
                     cover: None,
                 },
@@ -98,7 +115,20 @@ fn parse(json: &str) -> Result<Vec<(Project, Option<String>)>, String> {
         .collect())
 }
 
-/// 封面圖：快取一天；檔名用專案名稱，副檔名照網址
+/// `platforms` 的值 → 顯示名稱（API.md 的對照表）；不認得的是 None
+fn platform(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        "browser" => "瀏覽器",
+        "vscode" => "VS Code",
+        "docker" => "Docker",
+        _ => return None,
+    })
+}
+
+/// 封面圖：快取一天，下載失敗時用上次的；檔名用專案名稱，副檔名照網址（介面只認得 png、jpg）
 fn cover(cache: &Path, name: &str, url: &str) -> Option<PathBuf> {
     let ext = url
         .rsplit('/')
@@ -114,9 +144,10 @@ fn cover(cache: &Path, name: &str, url: &str) -> Option<PathBuf> {
     if fresh_file(&path) {
         return Some(path);
     }
-    let bytes = crate::net::get(url, MAX_IMAGE).ok()?;
-    std::fs::write(&path, bytes).ok()?;
-    Some(path)
+    match crate::net::get(url, MAX_IMAGE) {
+        Ok(bytes) => std::fs::write(&path, bytes).ok().map(|_| path),
+        Err(_) => path.exists().then_some(path),
+    }
 }
 
 fn fresh_file(path: &Path) -> bool {
@@ -138,6 +169,7 @@ mod tests {
           "projects": [
             {"id": "zoo-type", "name": "動物園輸入法", "links": {"repo": "https://github.com/zoosewu/zoo-type"}},
             {"id": "zing-explore", "name": "zing-explore", "status": "brand-new-status",
+             "platforms": ["windows", "smart-fridge", "browser", "macos"],
              "tagline": {"zh-TW": "檔案總管", "en": "File explorer"},
              "links": {"repo": "https://github.com/zoosewu/zing-explore"},
              "screenshots": [{"src": {"zh-TW": "https://example.com/a.png", "en": "https://example.com/a.png"}}]},
@@ -151,7 +183,9 @@ mod tests {
         assert_eq!(names, ["zing-explore", "en-only"]);
         assert_eq!(list[0].0.tagline, "檔案總管");
         assert_eq!(list[0].1.as_deref(), Some("https://example.com/a.png"));
+        assert_eq!(list[0].0.platforms, "Windows · 瀏覽器 · macOS");
         assert_eq!(list[1].0.tagline, "English");
+        assert_eq!(list[1].0.platforms, "");
         assert_eq!(list[1].1, None);
         assert!(parse("{}").is_err());
     }

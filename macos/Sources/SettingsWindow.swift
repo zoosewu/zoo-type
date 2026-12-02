@@ -466,8 +466,13 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
                 let line = NSBox(); line.boxType = .separator
                 body.addArrangedSubview(line)
                 line.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -48).isActive = true
+                // 標題旁邊放「查看全部」（apex-code 的作品集頁面，API.md 的要求）
                 let title = NSTextField(labelWithString: "作者的其他專案"); title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-                body.addArrangedSubview(title)
+                let gap = NSView(); gap.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                let heading = NSStackView(views: [title, gap, link("查看全部", "https://zoosewu.github.io/apex-code/")])
+                heading.alignment = .centerY
+                body.addArrangedSubview(heading)
+                heading.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -48).isActive = true
                 let grid = NSGridView(numberOfColumns: 2, rows: 0); grid.columnSpacing = 16; grid.rowSpacing = 12
                 for start in stride(from: 0, to: projects.count, by: 2) {
                     grid.addRow(with: projects[start..<min(start + 2, projects.count)].map { projectCard($0) })
@@ -503,7 +508,13 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         name.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         let tagline = NSTextField(wrappingLabelWithString: project["tagline"] as? String ?? "")
         tagline.textColor = .secondaryLabelColor; tagline.preferredMaxLayoutWidth = 200
+        // 介紹放不下就換行，不截斷；下方是可執行的平台
         let text = NSStackView(views: [name, tagline]); text.orientation = .vertical; text.alignment = .leading; text.spacing = 2
+        if let platforms = project["platforms"] as? String, !platforms.isEmpty {
+            let label = NSTextField(labelWithString: platforms)
+            label.font = .systemFont(ofSize: 11); label.textColor = .tertiaryLabelColor
+            text.addArrangedSubview(label)
+        }
         let card = NSStackView(views: [image, text]); card.spacing = 10; card.alignment = .centerY
         // 整張卡片可以點：蓋一個透明按鈕
         let open = NSButton(title: "", target: self, action: #selector(openLink(_:)))
