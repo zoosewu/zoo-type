@@ -319,6 +319,14 @@ impl HostSession {
         self.inner.reset();
     }
 
+    /// App 自己結束了組字：組好的字送出，打到一半的音節留著（見 `Session::composition_terminated`）
+    pub fn composition_terminated(&mut self) -> KeyResult {
+        self.sync();
+        self.cancel_ai();
+        let r = self.inner.composition_terminated();
+        self.finish(r, None)
+    }
+
     pub fn simplified(&self) -> bool {
         self.inner.output() == Output::Simplified
     }

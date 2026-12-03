@@ -13,6 +13,8 @@ fn open_engine(dir: &std::path::Path) -> zct_core::Engine {
 struct Harness {
     s: Session,
     t: u64,
+    /// 到目前為止送出的文字
+    committed: String,
     _dir: tempfile::TempDir,
 }
 
@@ -68,6 +70,7 @@ impl Harness {
         Harness {
             s: Session::new(&opts).expect("需要先執行 scripts/fetch-dict.sh"),
             t: 1_000,
+            committed: String::new(),
             _dir: dir,
         }
     }
@@ -76,9 +79,18 @@ impl Harness {
     fn press(&mut self, key: Key, mods: Mods) -> KeyResult {
         self.t += 30;
         let r = self.s.process_key(&KeyEvent::down(key, mods, self.t));
+        self.committed
+            .push_str(r.commit.as_deref().unwrap_or_default());
         self.t += 30;
-        self.s.process_key(&KeyEvent::up(key, mods, self.t));
+        let up = self.s.process_key(&KeyEvent::up(key, mods, self.t));
+        self.committed
+            .push_str(up.commit.as_deref().unwrap_or_default());
         r
+    }
+
+    /// 畫面上的文字：已送出的加上組字區
+    fn text(&self) -> String {
+        format!("{}{}", self.committed, self.s.preedit().text)
     }
 
     /// 依美式鍵盤字元輸入（大千排列）
@@ -2792,7 +2804,7 @@ fn english_first_switches_on_invalid_bopomofo() {
     for (keys, want) in cases {
         let mut h = english_first();
         h.type_str(keys);
-        assert_eq!(h.s.preedit().text, want, "{keys}");
+        assert_eq!(h.text(), want, "{keys}");
         assert_eq!(h.s.mode(), InputMode::Chinese, "{keys}");
     }
 }
@@ -2851,23 +2863,50 @@ fn english_first_word_keeps_shift_case_and_ends_on_other_keys() {
 /// 英文優先：標點也完成單字，之後的鍵回到注音；Backspace 一次只刪一個字元
 #[test]
 fn english_first_punctuation_finishes_the_word() {
-    for p in [",", ".", "/", ";", "-"] {
+    // 任何標點都算：` [ ] = ' \ 與 Shift 的符號
+    for p in [",", ".", "/", ";", "-", "`", "[", "]", "=", "'", "\\"] {
         let mut h = english_first();
         h.type_str(&format!("love{p}su3"));
-        assert_eq!(h.s.preedit().text, format!("love{p}你"), "{p}");
+        assert_eq!(h.text(), format!("love{p}你"), "{p}");
+        assert_eq!(h.committed, format!("love{p}"), "只有英文：打完就送出");
     }
+    for (key, p) in [(b'1', '!'), (b'`', '~'), (b'[', '{'), (b'\'', '"')] {
+        let mut h = english_first();
+        h.type_str("love");
+        h.press(Key::Char(key), Mods::shift());
+        assert_eq!(h.committed, format!("love{p}"));
+    }
+    // 前面有中文：留在組字區，還能改字
     let mut h = english_first();
-    h.type_str("love");
+    h.type_str("su3 love");
     h.press(Key::Char(b'1'), Mods::shift());
-    assert_eq!(h.s.preedit().text, "love!");
+    assert_eq!(h.s.preedit().text, "你 love!");
     h.press(Key::Backspace, Mods::NONE);
     assert_eq!(
         h.s.preedit().text,
-        "love",
+        "你 love",
         "標點之後是完成的單字：只刪一個字元"
     );
     h.press(Key::Backspace, Mods::NONE);
-    assert_eq!(h.s.preedit().text, "lov");
+    assert_eq!(h.s.preedit().text, "你 lov");
+}
+
+/// 英文優先：組字區只有英文時，單字打完（空白、標點）就送出，App 才看得到（瀏覽器網址列的「gg 」）
+#[test]
+fn english_first_commits_english_only_composition() {
+    let mut h = english_first();
+    let rs = h.type_str("gg ");
+    assert_eq!(rs[2].commit.as_deref(), Some("gg "));
+    assert!(!h.s.is_composing());
+    // 空白結束的不合法注音（ㄍㄧ 一聲）也一樣
+    let mut h = english_first();
+    h.type_str("eu ");
+    assert_eq!(h.committed, "eu ");
+    // 還沒打完的單字留在組字區
+    let mut h = english_first();
+    h.type_str("gg");
+    assert_eq!(h.committed, "");
+    assert_eq!(h.s.preedit().text, "gg");
 }
 
 #[test]
@@ -2940,4 +2979,33 @@ fn tone_turns_preceding_single_sounds_into_bopomofo() {
     h.type_str("ji3"); // 我
     h.press(Key::Char(b'4'), Mods::NONE);
     assert_eq!(h.s.preedit().text, "我ˋ");
+}
+
+/// App 自己結束組字（Discord 的標題輸入框）：組好的字送出，打到一半的音節留著接著打
+#[test]
+fn terminated_composition_keeps_the_unfinished_syllable() {
+    let mut c = Config::default();
+    c.mixed.english = zct_core::config::EnglishWords::EnglishFirst;
+    c.mixed.typing = zct_core::config::TypingDisplay::Keys;
+    let mut h = Harness::with_config(c);
+    h.type_str("cj86vm"); // ㄏㄨㄚˊ + ㄒㄩ
+    let r = h.s.composition_terminated();
+    assert_eq!(r.commit.as_deref(), Some("華"));
+    assert_eq!(r.preedit.text, "vm", "還在打的音節留著");
+    h.type_str(",3");
+    assert_eq!(h.s.preedit().text, "雪");
+
+    // 英文優先的單字打到一半：接著打的還是英文
+    let mut h = english_first();
+    h.type_str("lov");
+    assert_eq!(h.s.composition_terminated().commit.as_deref(), Some("lov"));
+    h.type_str("e ");
+    assert_eq!(h.committed, "e ");
+
+    // 沒有組好的字：什麼都不送出
+    let mut h = english_first();
+    h.type_str("vm");
+    assert_eq!(h.s.composition_terminated().commit, None);
+    h.type_str(",3");
+    assert_eq!(h.s.preedit().text, "雪");
 }

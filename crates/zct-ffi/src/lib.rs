@@ -1714,14 +1714,13 @@ detect = false
         let mut config = Config::default();
         config.mixed.english = zct_core::config::EnglishWords::EnglishFirst;
         let mut english = AcceptanceKeys::new(config.clone());
-        assert_eq!(english.type_codes(&[37, 31, 9, 14, 49]).preedit, "love ");
-        assert_eq!(english.type_codes(&[1, 32, 20]).preedit, "love 你");
-        // 標點完成單字，之後回到注音：lo , su3
+        // 組字區只有英文：空白結束單字就送出
+        assert_eq!(english.type_codes(&[37, 31, 9, 14, 49]).commit, "love ");
+        assert_eq!(english.type_codes(&[1, 32, 20]).preedit, "你");
+        // 標點完成單字（也送出），之後回到注音：lo , su3
         let mut punctuation = AcceptanceKeys::new(config.clone());
-        assert_eq!(
-            punctuation.type_codes(&[37, 31, 43, 1, 32, 20]).preedit,
-            "lo,你"
-        );
+        assert_eq!(punctuation.type_codes(&[37, 31, 43]).commit, "lo,");
+        assert_eq!(punctuation.type_codes(&[1, 32, 20]).preedit, "你");
         let mut deletion = AcceptanceKeys::new(config);
         // 還沒按空白的單字：Backspace 整個刪
         deletion.type_codes(&[37, 31, 9, 14]);

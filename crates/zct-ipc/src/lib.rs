@@ -12,7 +12,7 @@ pub mod secret;
 /// 協定版本；DLL 與服務程序版本不一致時拒絕連線，避免解碼錯亂
 /// 12：程式改名為 zoo-type-*（舊版服務程序不能讓位給不同檔名的新版，改走協定不同的唯讀模式）
 /// 19：設定程式的「檢查更新」（CheckUpdate → Update）
-pub const PROTOCOL_VERSION: u32 = 22;
+pub const PROTOCOL_VERSION: u32 = 23;
 
 /// 單一訊息上限（詞庫清單等管理用回應可能較大）
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
@@ -65,8 +65,11 @@ pub enum Request {
     /// 游標矩形；`None` 表示取不到。`fresh = false`：App 這次沒回報位置
     /// （例如 VS Code 剛輸出完還在排版），`rect` 是 DLL 沿用的舊位置或系統游標
     Caret { rect: Option<Rect>, fresh: bool },
-    /// 失焦、組字被 App 中止：丟棄組字狀態並隱藏候選窗
+    /// 失焦、組字被 App 改掉：丟棄組字狀態並隱藏候選窗
     Reset,
+    /// App 自己結束了組字（`OnCompositionTerminated`）→ `Key`：`commit` 是要留在文件裡的字
+    /// （取代組字文字），打到一半的音節留在服務程序，下一個鍵接著打
+    Terminated,
     /// 輸入焦點換到另一個文件：同 Reset，並依 `on_focus` 設定重設中英狀態
     Focus,
 

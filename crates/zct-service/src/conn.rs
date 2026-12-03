@@ -338,6 +338,20 @@ pub fn serve(id: u64, mut conn: ServerConn, shared: &Shared) {
                 Some(Err(e)) => Response::Error(e),
                 None => Response::Error("只有正式版會檢查更新".into()),
             },
+            Request::Terminated => {
+                if shared.debug_keys {
+                    log::info!("[{id}] App 結束組字");
+                }
+                last = None;
+                popups.reset();
+                shared.ui.send(UiCmd::Hide { owner: id });
+                Response::Key(
+                    session
+                        .as_mut()
+                        .map(|s| s.composition_terminated())
+                        .unwrap_or_default(),
+                )
+            }
             Request::Reset | Request::Focus => {
                 if shared.debug_keys {
                     log::info!("[{id}] 清除組字（{req:?}）");

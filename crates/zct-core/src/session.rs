@@ -893,12 +893,14 @@ impl Session {
                 // 標點也完成這個單字（「hello,」），之後的鍵回到注音
                 if c.is_ascii_punctuation() {
                     self.english_word = false;
+                    self.commit_if_only_latin();
                 }
             }
             Key::Numpad(c) => self.insert_latin(&(c as char).to_string()),
             Key::Space => {
                 self.insert_latin(" ");
                 self.english_word = false;
+                self.commit_if_only_latin();
             }
             Key::Backspace => {
                 self.delete_word_before_cursor();
@@ -910,6 +912,21 @@ impl Session {
             }
         }
         true
+    }
+
+    /// 英文單字打完（空白、標點）時組字區只有英文：直接送出，不必等 Enter。
+    /// App 才看得到打好的字，例如瀏覽器網址列打「gg 」切換搜尋引擎。有中文時留在組字區，還能改字
+    fn commit_if_only_latin(&mut self) {
+        let only_latin = !self.editor.is_empty()
+            && !self.editor.entering_syllable()
+            && self
+                .editor
+                .symbols()
+                .iter()
+                .all(|s| s.to_char().is_some_and(|c| c.is_ascii()));
+        if only_latin {
+            self.chewing_key(Key::Enter);
+        }
     }
 
     /// 自訂縮寫：按空白時，剛打的縮寫換成詞（回傳要刪掉的字母數與詞）
@@ -1821,6 +1838,9 @@ impl Session {
                                     _ => {}
                                 }
                                 self.start_english_word(&keys, ended);
+                                if ended {
+                                    self.commit_if_only_latin();
+                                }
                                 r.eaten = true;
                                 let text = self.take_commit();
                                 self.join(&mut commit, &text);
@@ -2382,6 +2402,29 @@ impl Session {
     pub fn flush_output(&mut self) -> String {
         let raw = self.flush();
         self.convert(&raw)
+    }
+
+    /// App 自己結束了組字（例如 Discord 改寫輸入框的內容）：組好的字照常送出，
+    /// 打到一半的音節留著，下一個鍵接著打（不把按鍵字母或注音留在文件裡）
+    pub fn composition_terminated(&mut self) -> KeyResult {
+        let pending = if self.editor.entering_syllable() && !self.editor.is_selecting() {
+            std::mem::take(&mut self.raw)
+        } else {
+            String::new()
+        };
+        let (english_word, raw_english_ok) = (self.english_word, self.raw_english_ok);
+        let text = self.flush();
+        self.reset();
+        for c in pending.bytes() {
+            self.chewing_key(Key::Char(c));
+        }
+        if self.editor.entering_syllable() {
+            self.raw = pending;
+            self.raw_english_ok = raw_english_ok;
+        }
+        // 英文優先的單字打到一半：接著打的還是英文
+        self.english_word = english_word;
+        self.finish(KeyResult::default(), text)
     }
 
     /// 丟棄組字內容與 Shift 狀態（App 中止組字時）

@@ -843,10 +843,25 @@ impl ITfDisplayAttributeProvider_Impl for TextService_Impl {
 }
 
 impl ITfCompositionSink_Impl for TextService_Impl {
-    /// App 主動結束組字（例如滑鼠點到別處）：文字已留在文件中，只需同步狀態
-    fn OnCompositionTerminated(&self, _ec: u32, _comp: Ref<ITfComposition>) -> Result<()> {
+    /// App 主動結束組字（滑鼠點到別處；Discord 的標題這類輸入框打字中也會）：
+    /// App 留下的是組字區的文字（按鍵字母、注音），換成組好的字；打到一半的音節留在服務程序，
+    /// 下一個鍵開新的組字接著打
+    fn OnCompositionTerminated(&self, ec: u32, comp: Ref<ITfComposition>) -> Result<()> {
         guard(|| {
-            self.reset(Request::Reset);
+            self.composition.borrow_mut().take();
+            self.tested_up.set(None);
+            let commit = match self.call(&Request::Terminated) {
+                Some(Response::Key(r)) => r.commit.unwrap_or_default(),
+                _ => String::new(),
+            };
+            if let Some(comp) = comp.as_ref() {
+                unsafe {
+                    let range = comp.GetRange()?;
+                    range.SetText(ec, 0, &wide(&commit))?;
+                    range.Collapse(ec, TF_ANCHOR_END)?;
+                    set_selection(&range.GetContext()?, ec, &range)?;
+                }
+            }
             Ok(())
         })
     }
