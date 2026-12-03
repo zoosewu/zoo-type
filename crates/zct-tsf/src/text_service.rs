@@ -64,8 +64,6 @@ pub struct TextService {
     last_rect: Cell<Option<Rect>>,
     /// 遊戲模式鎖定英文時，還要交給服務程序的快捷鍵；其他按鍵直接放行（`refresh_langbar` 更新）
     passthrough: RefCell<Option<Vec<Binding>>>,
-    /// 非同步 edit session 的結果，下一個鍵寫進診斷紀錄（edit session 裡呼叫不到服務程序）
-    late_diag: std::rc::Rc<Cell<Option<&'static str>>>,
 }
 
 impl TextService {
@@ -81,7 +79,6 @@ impl TextService {
             fullscreen: FullscreenCache::default(),
             last_rect: Cell::new(None),
             passthrough: RefCell::new(None),
-            late_diag: std::rc::Rc::default(),
         }
     }
 
@@ -151,12 +148,6 @@ fn range_text(ec: u32, range: &ITfRange, max: usize) -> Result<Vec<u16>> {
     unsafe { range.GetText(ec, 0, &mut buf, &mut n)? };
     buf.truncate(n as usize);
     Ok(buf)
-}
-
-/// `got` 是 `want` 刪掉一些字元後的樣子（App 濾掉組字文字裡它不收的字元）
-fn is_filtered(got: &[u16], want: &[u16]) -> bool {
-    let mut rest = want.iter();
-    got.iter().all(|c| rest.any(|w| w == c))
 }
 
 /// App 結束或改寫了組字：組字區的文字（按鍵字母、注音）換成組好的字，游標放在後面
@@ -790,9 +781,6 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if self.game_passes(&ev) || self.not_input() {
                 return Ok(false.into());
             }
-            if let Some(msg) = self.late_diag.take() {
-                self.diag(msg.into());
-            }
             if let Some(ctx) = pic.as_ref() {
                 self.drop_lost_composition(ctx);
             }
@@ -944,53 +932,7 @@ impl ITfCompositionSink_Impl for TextService_Impl {
                 commit.encode_utf16().count(),
                 replaced.as_ref().map_err(|e| e.code()),
             ));
-            // 有些 App（Discord）在這裡不接受修改：App 處理完之後再檢查一次，
-            // 留下的還是濾掉字元的組字文字就換成組好的字
-            let commit = wide(&commit);
-            let late = self.late_diag.clone();
-            let ctx = unsafe { range.GetContext()? };
-            let session = EditSession::create(move |ec| {
-                let got = range_text(ec, &range, want.len() + 1)?;
-                if got == commit || got.is_empty() || !is_filtered(&got, &want) {
-                    late.set(Some("之後檢查：不用再換"));
-                    return Ok(());
-                }
-                let r = unsafe {
-                    range
-                        .SetText(ec, 0, &commit)
-                        .and_then(|()| range.Collapse(ec, TF_ANCHOR_END))
-                        .and_then(|()| set_selection(&range.GetContext()?, ec, &range))
-                };
-                late.set(Some(if r.is_ok() {
-                    "之後檢查：已換成組好的字"
-                } else {
-                    "之後檢查：換不掉"
-                }));
-                r
-            });
-            unsafe {
-                let _ = ctx.RequestEditSession(
-                    self.client_id(),
-                    &session,
-                    TF_ES_ASYNC | TF_ES_READWRITE,
-                );
-            }
             replaced
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn filtered_composition_text() {
-        let w = |s: &str| wide(s);
-        // Discord 頻道名稱刪掉「,」
-        assert!(is_filtered(&w("華vm"), &w("華vm,")));
-        assert!(is_filtered(&w("華"), &w("華vm,")));
-        assert!(!is_filtered(&w("華mv"), &w("華vm,")), "順序不同");
-        assert!(!is_filtered(&w("別的字"), &w("華vm,")));
     }
 }
