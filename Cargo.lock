@@ -6570,7 +6570,7 @@ dependencies = [
 
 [[package]]
 name = "zct-ai"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "serde",
  "serde_json",
@@ -6579,7 +6579,7 @@ dependencies = [
 
 [[package]]
 name = "zct-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "chewing",
  "ferrous-opencc",
@@ -6592,7 +6592,7 @@ dependencies = [
 
 [[package]]
 name = "zct-eval"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "tempfile",
  "zct-ai",
@@ -6601,7 +6601,7 @@ dependencies = [
 
 [[package]]
 name = "zct-ffi"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "cbindgen",
  "serde",
@@ -6616,7 +6616,7 @@ dependencies = [
 
 [[package]]
 name = "zct-host"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "chrono",
  "log",
@@ -6633,7 +6633,7 @@ dependencies = [
 
 [[package]]
 name = "zct-ipc"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "postcard",
  "serde",
@@ -6643,7 +6643,7 @@ dependencies = [
 
 [[package]]
 name = "zct-preferences"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "serde",
  "serde_json",
@@ -6654,7 +6654,7 @@ dependencies = [
 
 [[package]]
 name = "zct-service"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "embed-resource",
  "log",
@@ -6669,7 +6669,7 @@ dependencies = [
 
 [[package]]
 name = "zct-settings"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "embed-resource",
  "i-slint-backend-testing",
@@ -6686,7 +6686,7 @@ dependencies = [
 
 [[package]]
 name = "zct-train"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "bzip2",
  "ferrous-opencc",
@@ -6696,7 +6696,7 @@ dependencies = [
 
 [[package]]
 name = "zct-tsf"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "embed-resource",
  "windows",
@@ -6707,7 +6707,7 @@ dependencies = [
 
 [[package]]
 name = "zct-update"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
