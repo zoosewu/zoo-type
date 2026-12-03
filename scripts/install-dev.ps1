@@ -1,7 +1,7 @@
 ﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  安裝開發版：「Zoo Type 開發版」是另一套獨立的輸入法（自己的鍵盤清單項目、資料資料夾 %APPDATA%\ZooType-dev），
+  安裝開發版：「動物園輸入法 開發版」是另一套獨立的輸入法（自己的鍵盤清單項目、資料資料夾 %APPDATA%\ZooType-dev），
   不會動到正式版。建置結果放進 Program Files\ZooType-dev\dev-<日期時間>-<commit>，再執行共用的 install.ps1。
 .DESCRIPTION
   先以一般權限執行：cargo build-dev（見 .cargo/config.toml）、scripts/fetch-dict.sh

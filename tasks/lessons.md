@@ -149,3 +149,7 @@
 ## commit 前最後一步跑 `cargo fmt --all --check`
 - b6bf3dc：fmt 之後又補了一個測試，沒再格式化，Windows 與 macOS CI 都停在格式檢查。
 - 規則：push 前（任何 Rust 檔案改完之後）再跑一次 `cargo fmt --all --check`，或直接跑 `sh scripts/build-macos.sh --check`。
+
+## 改名只改使用者列出的範圍
+- 77acad3：App 名稱改成 Zoo Type 時，把鍵盤清單（輸入法名稱）也一起改了；使用者要鍵盤清單維持「動物園輸入法」。
+- 規則：共用同一個欄位的地方不在使用者列出的範圍內時，先拆開欄位只改列出的部分，未列出的維持原樣並在回報時提出。

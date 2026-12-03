@@ -7,8 +7,10 @@
 pub struct Channel {
     /// `"official"` / `"dev"`（安裝腳本用來確認拿到的是哪一套）
     pub id: &'static str,
-    /// 鍵盤清單、輸入法圖示、視窗標題顯示的名稱（App 名稱：一般英文，跟 apex-code API 的 name 一致）
+    /// App 名稱：輸入法圖示、選單、視窗標題、「關於」頁（一般英文，跟 apex-code API 的 name 一致）
     pub name: &'static str,
+    /// 鍵盤清單（Win + 空白鍵、設定 → 語言）顯示的輸入法名稱，維持中文
+    pub keyboard_name: &'static str,
     /// 資料資料夾（`%APPDATA%\<dir>`）、安裝資料夾（`Program Files\<dir>`）與各種系統名稱的前綴
     pub dir: &'static str,
     /// 連線管道名稱的前綴（`\\.\pipe\<pipe>-v<協定>-<SID>`）
@@ -27,6 +29,7 @@ pub struct Channel {
 pub const OFFICIAL: Channel = Channel {
     id: "official",
     name: "Zoo Type",
+    keyboard_name: "動物園輸入法",
     dir: "ZooType",
     pipe: "zct",
     clsid: 0x68e048cc_2635_4a97_8a2f_1599af3afcf5,
@@ -39,6 +42,7 @@ pub const OFFICIAL: Channel = Channel {
 pub const DEV: Channel = Channel {
     id: "dev",
     name: "Zoo Type 開發版",
+    keyboard_name: "動物園輸入法 開發版",
     dir: "ZooType-dev",
     pipe: "zct-dev",
     clsid: 0xa45461cc_ec30_4b88_bada_0f20a6fd0c19,
@@ -80,6 +84,7 @@ mod tests {
         assert_ne!(OFFICIAL.dir, DEV.dir);
         assert_ne!(OFFICIAL.pipe, DEV.pipe);
         assert_ne!(OFFICIAL.name, DEV.name);
+        assert_ne!(OFFICIAL.keyboard_name, DEV.keyboard_name);
         assert_eq!(DEV.preserved_keys & 0xffff, 0, "低 16 位元留給按鍵");
     }
 }

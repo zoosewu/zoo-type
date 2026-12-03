@@ -3,7 +3,8 @@ import plistlib
 import sys
 from pathlib import Path
 
-app, name, bundle_id, version, minimum = sys.argv[1:]
+# name：輸入方式清單顯示的名稱（中文）；app_name：選單、設定視窗與「關於」頁的 App 名稱
+app, name, bundle_id, version, minimum, app_name = sys.argv[1:]
 bundle_version = version.split("-", 1)[0].split("+", 1)[0]
 mode_id = bundle_id + ".Zhuyin"
 metadata = {
@@ -16,6 +17,7 @@ metadata = {
     "CFBundleVersion": bundle_version,
     "CFBundleShortVersionString": bundle_version,
     "ZooTypeVersion": version,
+    "ZooTypeAppName": app_name,
     "CFBundleIconFile": "zoo-type.icns",
     "LSMinimumSystemVersion": minimum,
     "LSBackgroundOnly": True,
