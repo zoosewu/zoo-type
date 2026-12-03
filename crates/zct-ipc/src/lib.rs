@@ -12,7 +12,7 @@ pub mod secret;
 /// 協定版本；DLL 與服務程序版本不一致時拒絕連線，避免解碼錯亂
 /// 12：程式改名為 zoo-type-*（舊版服務程序不能讓位給不同檔名的新版，改走協定不同的唯讀模式）
 /// 19：設定程式的「檢查更新」（CheckUpdate → Update）
-pub const PROTOCOL_VERSION: u32 = 23;
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// 單一訊息上限（詞庫清單等管理用回應可能較大）
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
@@ -70,6 +70,8 @@ pub enum Request {
     /// App 自己結束了組字（`OnCompositionTerminated`）→ `Key`：`commit` 是要留在文件裡的字
     /// （取代組字文字），打到一半的音節留在服務程序，下一個鍵接著打
     Terminated,
+    /// 輸入法 DLL 的診斷訊息（只有長度、結果，不含打字內容）：開了按鍵診斷才寫進紀錄 → `Ok`
+    Diag(String),
     /// 輸入焦點換到另一個文件：同 Reset，並依 `on_focus` 設定重設中英狀態
     Focus,
 

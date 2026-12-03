@@ -338,6 +338,12 @@ pub fn serve(id: u64, mut conn: ServerConn, shared: &Shared) {
                 Some(Err(e)) => Response::Error(e),
                 None => Response::Error("只有正式版會檢查更新".into()),
             },
+            Request::Diag(msg) => {
+                if shared.debug_keys {
+                    log::info!("[{id}] 輸入法：{msg}");
+                }
+                Response::Ok
+            }
             Request::Terminated => {
                 if shared.debug_keys {
                     log::info!("[{id}] App 結束組字");

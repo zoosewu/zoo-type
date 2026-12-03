@@ -64,6 +64,8 @@ pub struct TextService {
     last_rect: Cell<Option<Rect>>,
     /// 遊戲模式鎖定英文時，還要交給服務程序的快捷鍵；其他按鍵直接放行（`refresh_langbar` 更新）
     passthrough: RefCell<Option<Vec<Binding>>>,
+    /// 非同步 edit session 的結果，下一個鍵寫進診斷紀錄（edit session 裡呼叫不到服務程序）
+    late_diag: std::rc::Rc<Cell<Option<&'static str>>>,
 }
 
 impl TextService {
@@ -79,6 +81,7 @@ impl TextService {
             fullscreen: FullscreenCache::default(),
             last_rect: Cell::new(None),
             passthrough: RefCell::new(None),
+            late_diag: std::rc::Rc::default(),
         }
     }
 
@@ -92,6 +95,11 @@ impl TextService {
 
     fn call(&self, req: &Request) -> Option<Response> {
         self.ipc.try_borrow_mut().ok()?.call(req)
+    }
+
+    /// 診斷訊息（不可含打字內容）：服務程序開了按鍵診斷才記錄
+    fn diag(&self, msg: String) {
+        self.call(&Request::Diag(msg));
     }
 
     fn client_id(&self) -> u32 {
@@ -134,6 +142,21 @@ fn set_selection(ctx: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
     let r = unsafe { ctx.SetSelection(ec, std::slice::from_ref(&sel)) };
     unsafe { ManuallyDrop::drop(&mut sel.range) };
     r
+}
+
+/// range 的文字，最多 `max` 個 UTF-16 單位
+fn range_text(ec: u32, range: &ITfRange, max: usize) -> Result<Vec<u16>> {
+    let mut buf = vec![0u16; max];
+    let mut n = 0u32;
+    unsafe { range.GetText(ec, 0, &mut buf, &mut n)? };
+    buf.truncate(n as usize);
+    Ok(buf)
+}
+
+/// `got` 是 `want` 刪掉一些字元後的樣子（App 濾掉組字文字裡它不收的字元）
+fn is_filtered(got: &[u16], want: &[u16]) -> bool {
+    let mut rest = want.iter();
+    got.iter().all(|c| rest.any(|w| w == c))
 }
 
 /// App 結束或改寫了組字：組字區的文字（按鍵字母、注音）換成組好的字，游標放在後面
@@ -376,14 +399,9 @@ impl TextService_Impl {
         let out = found.clone();
         let check = comp.clone();
         let session = EditSession::create(move |ec| {
-            let text = unsafe {
-                check.GetRange().and_then(|range| {
-                    let mut buf = vec![0u16; want.len() + 1];
-                    let mut n = 0u32;
-                    range.GetText(ec, 0, &mut buf, &mut n)?;
-                    Ok((buf[..n as usize] == want[..], n > 0))
-                })
-            };
+            let text = unsafe { check.GetRange() }
+                .and_then(|range| range_text(ec, &range, want.len() + 1))
+                .map(|got| (got == want, !got.is_empty()));
             match text {
                 Ok((true, _)) => {}
                 Ok((false, rewritten)) => out.set(Some(rewritten)),
@@ -397,7 +415,10 @@ impl TextService_Impl {
         }
         match found.get() {
             None => {}
-            Some(true) => self.terminated(ctx, &comp),
+            Some(true) => {
+                self.diag("組字文字被 App 改寫".into());
+                self.terminated(ctx, &comp);
+            }
             Some(false) => {
                 let session = EditSession::create(move |ec| unsafe { comp.EndComposition(ec) });
                 unsafe {
@@ -416,14 +437,19 @@ impl TextService_Impl {
     fn terminated(&self, ctx: &ITfContext, comp: &ITfComposition) {
         let commit = self.terminated_commit();
         let comp = comp.clone();
+        let result = std::rc::Rc::new(Cell::new(None));
+        let out = result.clone();
         let session = EditSession::create(move |ec| {
-            replace_composition(ec, &comp, &commit)?;
+            out.set(Some(
+                replace_composition(ec, &comp, &commit).map_err(|e| e.code()),
+            ));
             unsafe { comp.EndComposition(ec) }
         });
         unsafe {
             let _ =
                 ctx.RequestEditSession(self.client_id(), &session, TF_ES_SYNC | TF_ES_READWRITE);
         }
+        self.diag(format!("換成組好的字：{:?}", result.get()));
     }
 
     /// 通知服務程序 App 結束了組字，回傳要留在文件裡的字
@@ -764,6 +790,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if self.game_passes(&ev) || self.not_input() {
                 return Ok(false.into());
             }
+            if let Some(msg) = self.late_diag.take() {
+                self.diag(msg.into());
+            }
             if let Some(ctx) = pic.as_ref() {
                 self.drop_lost_composition(ctx);
             }
@@ -899,11 +928,69 @@ impl ITfCompositionSink_Impl for TextService_Impl {
     /// 下一個鍵開新的組字接著打
     fn OnCompositionTerminated(&self, ec: u32, comp: Ref<ITfComposition>) -> Result<()> {
         guard(|| {
+            let want = wide(&self.composition_text.borrow());
             let commit = self.terminated_commit();
-            match comp.as_ref() {
-                Some(comp) => replace_composition(ec, comp, &commit),
-                None => Ok(()),
+            let Some(comp) = comp.as_ref() else {
+                self.diag("App 結束組字（沒有組字）".into());
+                return Ok(());
+            };
+            let range = unsafe { comp.GetRange()? };
+            let found = range_text(ec, &range, want.len() + 1).map(|t| t.len());
+            let replaced = replace_composition(ec, comp, &commit);
+            self.diag(format!(
+                "App 結束組字：組字 {} 字，App 留下 {:?} 字，換成 {} 字：{:?}",
+                want.len(),
+                found,
+                commit.encode_utf16().count(),
+                replaced.as_ref().map_err(|e| e.code()),
+            ));
+            // 有些 App（Discord）在這裡不接受修改：App 處理完之後再檢查一次，
+            // 留下的還是濾掉字元的組字文字就換成組好的字
+            let commit = wide(&commit);
+            let late = self.late_diag.clone();
+            let ctx = unsafe { range.GetContext()? };
+            let session = EditSession::create(move |ec| {
+                let got = range_text(ec, &range, want.len() + 1)?;
+                if got == commit || got.is_empty() || !is_filtered(&got, &want) {
+                    late.set(Some("之後檢查：不用再換"));
+                    return Ok(());
+                }
+                let r = unsafe {
+                    range
+                        .SetText(ec, 0, &commit)
+                        .and_then(|()| range.Collapse(ec, TF_ANCHOR_END))
+                        .and_then(|()| set_selection(&range.GetContext()?, ec, &range))
+                };
+                late.set(Some(if r.is_ok() {
+                    "之後檢查：已換成組好的字"
+                } else {
+                    "之後檢查：換不掉"
+                }));
+                r
+            });
+            unsafe {
+                let _ = ctx.RequestEditSession(
+                    self.client_id(),
+                    &session,
+                    TF_ES_ASYNC | TF_ES_READWRITE,
+                );
             }
+            replaced
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filtered_composition_text() {
+        let w = |s: &str| wide(s);
+        // Discord 頻道名稱刪掉「,」
+        assert!(is_filtered(&w("華vm"), &w("華vm,")));
+        assert!(is_filtered(&w("華"), &w("華vm,")));
+        assert!(!is_filtered(&w("華mv"), &w("華vm,")), "順序不同");
+        assert!(!is_filtered(&w("別的字"), &w("華vm,")));
     }
 }
