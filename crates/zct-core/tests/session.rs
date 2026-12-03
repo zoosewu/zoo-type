@@ -2984,16 +2984,36 @@ fn tone_turns_preceding_single_sounds_into_bopomofo() {
 /// App 自己結束組字（Discord 的標題輸入框）：組好的字送出，打到一半的音節留著接著打
 #[test]
 fn terminated_composition_keeps_the_unfinished_syllable() {
-    let mut c = Config::default();
-    c.mixed.english = zct_core::config::EnglishWords::EnglishFirst;
-    c.mixed.typing = zct_core::config::TypingDisplay::Keys;
-    let mut h = Harness::with_config(c);
+    let c_keys = || {
+        let mut c = Config::default();
+        c.mixed.english = zct_core::config::EnglishWords::EnglishFirst;
+        c.mixed.typing = zct_core::config::TypingDisplay::Keys;
+        c
+    };
+    let mut h = Harness::with_config(c_keys());
     h.type_str("cj86vm"); // ㄏㄨㄚˊ + ㄒㄩ
     let r = h.s.composition_terminated();
     assert_eq!(r.commit.as_deref(), Some("華"));
     assert_eq!(r.preedit.text, "vm", "還在打的音節留著");
     h.type_str(",3");
     assert_eq!(h.s.preedit().text, "雪");
+
+    // Discord 頻道名稱刪掉組字區的「,」（ㄝ）：音節裡的 ㄝ 還在
+    let mut h = Harness::with_config(c_keys());
+    h.type_str("vm,");
+    assert_eq!(h.s.preedit().text, "vm,");
+    assert_eq!(h.s.composition_terminated().commit, None);
+    h.type_str("3");
+    assert_eq!(h.s.preedit().text, "雪");
+    let mut h = Harness::with_config(c_keys());
+    h.type_str(",");
+    assert_eq!(
+        h.s.composition_terminated().preedit.text,
+        ",",
+        "單獨的 ㄝ 也接著打"
+    );
+    h.type_str(" ");
+    assert_eq!(h.s.preedit().text, "ㄝ");
 
     // 英文優先的單字打到一半：接著打的還是英文
     let mut h = english_first();

@@ -136,6 +136,16 @@ fn set_selection(ctx: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
     r
 }
 
+/// App 結束或改寫了組字：組字區的文字（按鍵字母、注音）換成組好的字，游標放在後面
+fn replace_composition(ec: u32, comp: &ITfComposition, commit: &str) -> Result<()> {
+    unsafe {
+        let range = comp.GetRange()?;
+        range.SetText(ec, 0, &wide(commit))?;
+        range.Collapse(ec, TF_ANCHOR_END)?;
+        set_selection(&range.GetContext()?, ec, &range)
+    }
+}
+
 /// 一次最多讀幾個 UTF-16 單位：夠判斷是否超過重新選字的上限
 const SELECTION_READ: usize = 64;
 
@@ -351,28 +361,33 @@ impl TextService_Impl {
         });
     }
 
-    /// App 自己結束了組字卻沒通知（Windows 11 記事本按 Ctrl + , 這類 App 自己的快捷鍵時）：
-    /// 字已經由 App 送出，組字區的文字不再是我們寫的那段。這時結束那個組字、清掉服務程序的組字，
-    /// 不然候選窗會留著，之後再按 Enter 又送出一次
+    /// 按鍵前確認組字區還是我們寫的文字，App 沒通知就動了它時：
+    /// - 組字區空了：App 自己把字送出（Windows 11 記事本按 Ctrl + , 這類 App 自己的快捷鍵）。
+    ///   結束那個組字、清掉服務程序的組字，不然候選窗會留著，之後再按 Enter 又送出一次
+    /// - 組字文字被改寫：App 濾掉它不收的字元（Discord 頻道名稱刪掉組字區的「,」）。
+    ///   當成 App 結束組字處理（`terminated`），打到一半的音節接著打
     fn drop_lost_composition(&self, ctx: &ITfContext) {
         let Some(comp) = self.composition.borrow().clone() else {
             return;
         };
         let want = wide(&self.composition_text.borrow());
-        let lost = std::rc::Rc::new(Cell::new(false));
-        let out = lost.clone();
+        // None：還是我們寫的；Some(true)：被改寫；Some(false)：空了或讀不到
+        let found = std::rc::Rc::new(Cell::new(None));
+        let out = found.clone();
+        let check = comp.clone();
         let session = EditSession::create(move |ec| {
-            let same = unsafe {
-                comp.GetRange().and_then(|range| {
+            let text = unsafe {
+                check.GetRange().and_then(|range| {
                     let mut buf = vec![0u16; want.len() + 1];
                     let mut n = 0u32;
                     range.GetText(ec, 0, &mut buf, &mut n)?;
-                    Ok(buf[..n as usize] == want[..])
+                    Ok((buf[..n as usize] == want[..], n > 0))
                 })
             };
-            if !same.unwrap_or(false) {
-                out.set(true);
-                let _ = unsafe { comp.EndComposition(ec) };
+            match text {
+                Ok((true, _)) => {}
+                Ok((false, rewritten)) => out.set(Some(rewritten)),
+                Err(_) => out.set(Some(false)),
             }
             Ok(())
         });
@@ -380,8 +395,44 @@ impl TextService_Impl {
             let _ =
                 ctx.RequestEditSession(self.client_id(), &session, TF_ES_SYNC | TF_ES_READWRITE);
         }
-        if lost.get() {
-            self.reset(Request::Reset);
+        match found.get() {
+            None => {}
+            Some(true) => self.terminated(ctx, &comp),
+            Some(false) => {
+                let session = EditSession::create(move |ec| unsafe { comp.EndComposition(ec) });
+                unsafe {
+                    let _ = ctx.RequestEditSession(
+                        self.client_id(),
+                        &session,
+                        TF_ES_SYNC | TF_ES_READWRITE,
+                    );
+                }
+                self.reset(Request::Reset);
+            }
+        }
+    }
+
+    /// 組字被 App 改寫：組字區換成組好的字並結束組字，打到一半的音節留在服務程序
+    fn terminated(&self, ctx: &ITfContext, comp: &ITfComposition) {
+        let commit = self.terminated_commit();
+        let comp = comp.clone();
+        let session = EditSession::create(move |ec| {
+            replace_composition(ec, &comp, &commit)?;
+            unsafe { comp.EndComposition(ec) }
+        });
+        unsafe {
+            let _ =
+                ctx.RequestEditSession(self.client_id(), &session, TF_ES_SYNC | TF_ES_READWRITE);
+        }
+    }
+
+    /// 通知服務程序 App 結束了組字，回傳要留在文件裡的字
+    fn terminated_commit(&self) -> String {
+        self.composition.borrow_mut().take();
+        self.tested_up.set(None);
+        match self.call(&Request::Terminated) {
+            Some(Response::Key(r)) => r.commit.unwrap_or_default(),
+            _ => String::new(),
         }
     }
 
@@ -848,21 +899,11 @@ impl ITfCompositionSink_Impl for TextService_Impl {
     /// 下一個鍵開新的組字接著打
     fn OnCompositionTerminated(&self, ec: u32, comp: Ref<ITfComposition>) -> Result<()> {
         guard(|| {
-            self.composition.borrow_mut().take();
-            self.tested_up.set(None);
-            let commit = match self.call(&Request::Terminated) {
-                Some(Response::Key(r)) => r.commit.unwrap_or_default(),
-                _ => String::new(),
-            };
-            if let Some(comp) = comp.as_ref() {
-                unsafe {
-                    let range = comp.GetRange()?;
-                    range.SetText(ec, 0, &wide(&commit))?;
-                    range.Collapse(ec, TF_ANCHOR_END)?;
-                    set_selection(&range.GetContext()?, ec, &range)?;
-                }
+            let commit = self.terminated_commit();
+            match comp.as_ref() {
+                Some(comp) => replace_composition(ec, comp, &commit),
+                None => Ok(()),
             }
-            Ok(())
         })
     }
 }
