@@ -15,7 +15,7 @@ sh scripts/build-macos.sh --check
 sh scripts/install-macos.sh
 ```
 
-在「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入「動物園輸入法」。
+在「系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文」加入「Zoo Type」。
 若清單未出現，登出再登入。安裝不需要 sudo；設定與學習資料保留在 `~/Library/Application Support/ZooType`，
 也支援既有的 `location.toml` 與 `ZCT_HOME`。升級後應登出再登入，讓載入中的舊版程序結束。
 安裝腳本與自動更新不直接覆寫正在載入的執行檔：先把原有 .app 移到 Input Methods 以外的暫存處，換上新版後刪除。舊版不可留在 Input Methods 裡，否則系統會把每一份都列成另一個輸入法；0.1.7 以前留下的 `.app.previous-*` 會在安裝或輸入法啟動時清除。
@@ -51,7 +51,7 @@ sh scripts/install-macos.sh --dev
 
 ## 設定入口與圖示更新
 
-選取動物園輸入法後，點上方輸入法選單的「動」圖示 →「設定…」。
+選取 Zoo Type 後，點上方輸入法選單的「動」圖示 →「設定…」。
 也可雙擊已在執行的 .app，或直接執行：
 
 ```sh
@@ -74,7 +74,7 @@ Release 解壓後也提供「開啟設定.command」。同一個輸入法程序�
 相同狀況的上游實測紀錄：[Meltype #21](https://github.com/yksr-melt/Meltype/issues/21)。
 
 新版以單一注音模式提供明確的名稱與圖示。從舊版更新後請登出再登入；若仍保留舊輸入來源項目，
-在系統設定的輸入方式清單移除舊項目，再加入新版「動物園輸入法」（或開發版）。
+在系統設定的輸入方式清單移除舊項目，再加入新版「Zoo Type」（或開發版）。
 
 ## GitHub Release
 

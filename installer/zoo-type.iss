@@ -17,20 +17,21 @@
 
 [Setup]
 AppId={{5E2B7C1A-9D44-4F0B-8B6E-3A1C2D7F9E01}
-AppName=動物園輸入法
+AppName=Zoo Type
 AppVersion={#Version}
-AppVerName=動物園輸入法 {#Version}
+AppVerName=Zoo Type {#Version}
 AppPublisher=zoosewu
 AppPublisherURL=https://github.com/zoosewu/zoo-type
 AppSupportURL=https://github.com/zoosewu/zoo-type/issues
 AppUpdatesURL=https://github.com/zoosewu/zoo-type/releases
 ; 自動更新的 updater（SYSTEM）讀安裝檔的產品名稱與版號：確認是動物園輸入法、而且比目前新
+; 產品名稱不要改成 Zoo Type：已安裝的舊版 updater 只認「動物園輸入法」，改了舊版就無法自動更新
 VersionInfoVersion={#NumericVersion}
 VersionInfoCompany=zoosewu
 VersionInfoProductName=動物園輸入法
 VersionInfoProductVersion={#NumericVersion}
 VersionInfoProductTextVersion={#Version}
-VersionInfoDescription=動物園輸入法 安裝程式
+VersionInfoDescription=Zoo Type 安裝程式
 ; 安裝位置固定（與開發版相同，可互相覆蓋）；改名前是 {autopf}\ZCT，不沿用舊位置
 DefaultDirName={autopf}\ZooType
 UsePreviousAppDir=no
@@ -45,7 +46,7 @@ RestartApplications=no
 OutputDir=..\target\installer
 OutputBaseFilename=zoo-type-{#Version}-windows-x64-setup
 SetupIconFile=..\crates\zct-tsf\res\zct.ico
-UninstallDisplayName=動物園輸入法
+UninstallDisplayName=Zoo Type
 UninstallDisplayIcon={app}\{#Version}\zoo_type.dll
 LicenseFile=..\LICENSE
 Compression=lzma2/ultra64

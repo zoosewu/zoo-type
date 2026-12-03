@@ -110,7 +110,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--ui-self-test"), CommandLi
 if CommandLine.arguments.contains("--register") {
     do {
         try InputSourceRegistration.register(bundle: .main)
-        print("已註冊動物園輸入法。若輸入法選單尚未更新，請重新開啟選單。")
+        print("已註冊 Zoo Type。若輸入法選單尚未更新，請重新開啟選單。")
         exit(0)
     } catch { fputs("ZooType registration: \(error)\n", stderr); exit(1) }
 }
@@ -132,9 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(openSettings(_:)), name: settingsNotification, object: nil)
         let mainMenu = NSMenu()
         let appMenu = NSMenu()
-        let preferences = appMenu.addItem(withTitle: "動物園輸入法設定…", action: #selector(openSettings(_:)), keyEquivalent: ",")
+        let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zoo Type"
+        let preferences = appMenu.addItem(withTitle: "\(appName) 設定…", action: #selector(openSettings(_:)), keyEquivalent: ",")
         preferences.target = self
-        let appItem = mainMenu.addItem(withTitle: "動物園輸入法", action: nil, keyEquivalent: "")
+        let appItem = mainMenu.addItem(withTitle: appName, action: nil, keyEquivalent: "")
         appItem.submenu = appMenu
         let editMenu = NSMenu(title: "編輯")
         for (title, selector, key) in [("剪下", #selector(NSText.cut(_:)), "x"), ("拷貝", #selector(NSText.copy(_:)), "c"),

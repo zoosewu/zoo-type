@@ -40,7 +40,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
 
     init(runtime: PreferencesClient) throws {
         model = try PreferencesModel(client: runtime)
-        let title = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "動物園輸入法") + " 設定"
+        let title = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zoo Type") + " 設定"
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = title
@@ -65,7 +65,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
         let sidebar = NSStackView()
         sidebar.orientation = .vertical; sidebar.alignment = .leading; sidebar.spacing = 5
         sidebar.edgeInsets = NSEdgeInsets(top: 20, left: 12, bottom: 16, right: 12)
-        let title = NSTextField(labelWithString: "動物園輸入法"); title.font = .boldSystemFont(ofSize: 15)
+        let title = NSTextField(labelWithString: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zoo Type"); title.font = .boldSystemFont(ofSize: 15)
         sidebar.addArrangedSubview(title)
         let subtitle = NSTextField(labelWithString: "設定"); subtitle.textColor = .secondaryLabelColor
         sidebar.addArrangedSubview(subtitle)
@@ -424,7 +424,7 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     private func aboutView() {
         let updates = UpdateManager.shared
         let version = Bundle.main.object(forInfoDictionaryKey: "ZooTypeVersion") as? String ?? ""
-        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "動物園輸入法"
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zoo Type"
         // 名稱、版本（次要文字）……「檢查更新」靠右
         let heading = NSTextField(labelWithString: name); heading.font = .boldSystemFont(ofSize: 18)
         let versionLabel = NSTextField(labelWithString: "v\(version)"); versionLabel.textColor = .secondaryLabelColor

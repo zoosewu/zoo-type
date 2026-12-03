@@ -38,12 +38,15 @@ fi
 
 set -- -p zct-core -p zct-ai -p zct-eval -p zct-ffi -p zct-preferences -p zct-update --locked
 OUTPUT=target/macos
+# APP_NAME 是 .app 的檔名（舊版自動更新照這個找，不要改）；DISPLAY_NAME 是顯示名稱
 APP_NAME="動物園輸入法"
+DISPLAY_NAME="Zoo Type"
 BUNDLE_ID=com.zoosewu.inputmethod.ZooType
 ICON_BADGE=""
 if [ "$DEV" = true ]; then
     OUTPUT=target/macos-dev
     APP_NAME="動物園輸入法 開發版"
+    DISPLAY_NAME="Zoo Type 開發版"
     BUNDLE_ID=com.zoosewu.inputmethod.ZooType.dev
     ICON_BADGE=DEV
     set -- "$@" --features zct-ffi/dev
@@ -72,7 +75,7 @@ xcrun swiftc -swift-version 5 -O -module-name ZooType \
     macos/Sources/*.swift -L "$ROOT/$OUTPUT/release" -lzct_ffi \
     -framework AppKit -framework InputMethodKit -framework Carbon -framework Security -liconv \
     -o "$APP/Contents/MacOS/zoo-type"
-python3 scripts/macos-plist.py "$APP" "$APP_NAME" "$BUNDLE_ID" "$VERSION" "$MACOSX_DEPLOYMENT_TARGET"
+python3 scripts/macos-plist.py "$APP" "$DISPLAY_NAME" "$BUNDLE_ID" "$VERSION" "$MACOSX_DEPLOYMENT_TARGET"
 if [ ! -f assets/dict/ngram.bin ]; then
     echo "缺少智慧選字模型 assets/dict/ngram.bin，請先執行 sh scripts/fetch-dict.sh。" >&2
     exit 1

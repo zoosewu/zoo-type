@@ -1,4 +1,4 @@
-# 動物園輸入法（zoo-type）
+# Zoo Type
 
 大千排列的繁體注音輸入法，Rust 核心。支援 Windows 10 / 11（64 位元）；macOS 15 以上已有初版 InputMethodKit 前端。
 
@@ -9,7 +9,7 @@
 安裝檔沒有程式碼簽章，Windows 可能顯示「Windows 已保護您的電腦」：按「其他資訊」→「仍要執行」。可以用同一頁的 `.sha256` 檔核對下載的檔案。
 
 同一個 Release 也提供 macOS 15 以上 Apple Silicon / Intel 的輸入法 `.zip` 與 SHA256。
-解壓後雙擊「安裝.command」（或執行 `sh install.sh`），再到系統設定的鍵盤輸入方式加入「動物園輸入法」。安裝、設定與發布簽章說明見 [macOS 說明](docs/macos.md)。
+解壓後雙擊「安裝.command」（或執行 `sh install.sh`），再到系統設定的鍵盤輸入方式加入「Zoo Type」。安裝、設定與發布簽章說明見 [macOS 說明](docs/macos.md)。
 
 - 需求：[docs/requirements.md](docs/requirements.md)
 - 架構：[docs/architecture.md](docs/architecture.md)
@@ -81,7 +81,7 @@ cargo run -p zct-core --release --example sim -- "wu0 fu4" "<enter>"   # 模擬�
 
 ### 開發版與正式版
 
-開發版「動物園輸入法 開發版」是另一套獨立的輸入法，和正式版同時安裝也互不影響：鍵盤清單裡各有一個項目、
+開發版「Zoo Type 開發版」是另一套獨立的輸入法，和正式版同時安裝也互不影響：鍵盤清單裡各有一個項目、
 資料各自存在 `%APPDATA%\ZooType` 與 `%APPDATA%\ZooType-dev`，開發版壞了照樣用正式版打字。
 
 ```powershell

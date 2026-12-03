@@ -335,7 +335,7 @@ final class InputController: IMKInputController {
 
     /// 選單內容與 Windows 共用（zct_core::menu）：這裡只照清單畫
     override func menu() -> NSMenu! {
-        let menu = NSMenu(title: "動物園輸入法")
+        let menu = NSMenu(title: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zoo Type")
         menu.autoenablesItems = false
         let raw = zct_menu_items(appRuntime?.handle, mode == 0, simplified, game)
         guard let raw else { return menu }

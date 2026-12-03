@@ -167,7 +167,7 @@ mod tests {
         let json = r#"{
           "apiVersion": "1.3.0", "somethingNew": true,
           "projects": [
-            {"id": "zoo-type", "name": "動物園輸入法", "links": {"repo": "https://github.com/zoosewu/zoo-type"}},
+            {"id": "zoo-type", "name": "Zoo Type", "links": {"repo": "https://github.com/zoosewu/zoo-type"}},
             {"id": "zing-explore", "name": "zing-explore", "status": "brand-new-status",
              "platforms": ["windows", "smart-fridge", "browser", "macos"],
              "tagline": {"zh-TW": "檔案總管", "en": "File explorer"},

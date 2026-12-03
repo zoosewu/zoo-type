@@ -269,7 +269,7 @@ pub fn items(state: &MenuState) -> Vec<MenuItem> {
     items.push(action(MenuAction::OpenSettings, "設定…", false));
     items.push(action(
         MenuAction::Restart,
-        format!("重新啟動{}", crate::channel::CURRENT.name),
+        format!("重新啟動 {}", crate::channel::CURRENT.name),
         false,
     ));
     items
@@ -326,7 +326,7 @@ mod tests {
                 "遊戲模式",
                 "—",
                 "設定…",
-                &format!("重新啟動{name}")
+                &format!("重新啟動 {name}")
             ]
         );
         let MenuItem::Action { checked, .. } = &items(&state)[0] else {

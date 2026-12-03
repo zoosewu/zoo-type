@@ -36,7 +36,7 @@ BEGIN
             VALUE "FileVersion", "{version}"
             VALUE "InternalName", "{file_name}"
             VALUE "OriginalFilename", "{file_name}"
-            VALUE "ProductName", "動物園輸入法"
+            VALUE "ProductName", "Zoo Type"
             VALUE "ProductVersion", "{version}"
             VALUE "LegalCopyright", "GNU AGPL-3.0"
         END

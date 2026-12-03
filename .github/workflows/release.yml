@@ -208,6 +208,6 @@ jobs:
       contents: write
     uses: zoosewu/zoo-release/.github/workflows/release.yml@v1
     with:
-      name: 動物園輸入法
+      name: Zoo Type
       platforms: '{"windows-x86_64": "zoo-type-windows-x64-setup.exe", "darwin-aarch64": "zoo-type-macos-arm64.zip", "darwin-x86_64": "zoo-type-macos-x64.zip"}'
     secrets: inherit

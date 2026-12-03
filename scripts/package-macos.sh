@@ -25,7 +25,7 @@ cp tests/eval/corpus.txt "$PACKAGE/tests/eval/"
 cp LICENSE Cargo.lock "$PACKAGE/"
 cp macos/THIRD-PARTY-NOTICES.txt "$PACKAGE/"
 cat > "$PACKAGE/README.txt" <<EOF
-動物園輸入法 $VERSION — macOS $ARCH 命令列工具
+Zoo Type $VERSION — macOS $ARCH 命令列工具
 
 這是獨立的命令列工具包；可安裝輸入法請下載同版本的 macOS .zip。
 GitHub Release 的工具最低需求為 macOS 15。
@@ -75,7 +75,7 @@ if codesign -dv --verbose=4 "$APP" 2>&1 | grep -q '^Authority=Developer ID Appli
     fi
 fi
 cat > "$APP_PACKAGE/README.txt" <<EOF
-動物園輸入法 $VERSION — macOS ${ARCH}（macOS 15 以上）
+Zoo Type $VERSION — macOS ${ARCH}（macOS 15 以上）
 此 App 的發行狀態：$SIGNING_STATUS
 
 這個壓縮包包含 InputMethodKit 輸入法 .app 與內建詞庫。
@@ -83,7 +83,7 @@ cat > "$APP_PACKAGE/README.txt" <<EOF
 安裝：
 1. 解壓後，雙擊「安裝.command」，或在終端機執行 sh install.sh（不需要 sudo）。
    也可自行把「動物園輸入法.app」放到 ~/Library/Input Methods/。
-2. 在系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文，加入「動物園輸入法」。
+2. 在系統設定 → 鍵盤 → 文字輸入 → 編輯 → ＋ → 繁體中文，加入「Zoo Type」。
 3. 若清單尚未出現，請登出再登入。
 
 若 macOS 阻擋開啟，請先確認下載來源，再至系統設定 → 隱私權與安全性允許。
