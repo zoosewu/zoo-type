@@ -2809,6 +2809,33 @@ fn english_first_switches_on_invalid_bopomofo() {
     }
 }
 
+/// 英文優先＋Caps Lock：組字區的按鍵、轉成的英文從第一個字母就是大寫；中文照打
+#[test]
+fn english_first_caps_lock_uppercases_from_the_first_key() {
+    let caps = Mods {
+        caps_lock: true,
+        ..Mods::NONE
+    };
+    let mut c = Config::default();
+    c.mixed.english = zct_core::config::EnglishWords::EnglishFirst;
+    c.mixed.typing = zct_core::config::TypingDisplay::Keys;
+    let mut h = Harness::with_config(c);
+    h.press(Key::Char(b'l'), caps);
+    assert_eq!(h.s.preedit().text, "L", "打到一半的按鍵也是大寫");
+    for b in *b"ove" {
+        h.press(Key::Char(b), caps);
+    }
+    assert_eq!(h.s.preedit().text, "LOVE");
+    h.press(Key::Space, caps);
+    assert_eq!(h.text(), "LOVE ");
+
+    let mut h = english_first();
+    for b in *b"hk4" {
+        h.press(Key::Char(b), caps);
+    }
+    assert_eq!(h.s.preedit().text, "測", "中文照打");
+}
+
 #[test]
 fn english_first_backspace_clears_unfinished_word() {
     let mut h = english_first();

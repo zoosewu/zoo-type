@@ -347,6 +347,8 @@ pub struct Session {
     raw: String,
     /// 目前這段按鍵的位置可能是英文：組字開頭，或緊接在空白之後（「我 love」可以，「我love」不行）
     raw_english_ok: bool,
+    /// 最後一個按鍵時 Caps Lock 開著：`raw` 顯示與轉成英文時用大寫（`raw` 本身維持小寫，查注音用）
+    caps_lock: bool,
     /// 英文優先：組不成注音而轉成英文的單字還在打（按鍵都是字元本身，空白結束）
     english_word: bool,
     /// B：剛完成的音節按鍵也是英文單字 → 候選窗附上的英文
@@ -419,6 +421,7 @@ impl Session {
             mixed: opts.config.mixed.clone(),
             raw: String::new(),
             raw_english_ok: false,
+            caps_lock: false,
             english_word: false,
             english_alt: None,
             last_char: None,
@@ -835,7 +838,16 @@ impl Session {
             && self.editor.entering_syllable()
             && self.raw_english_ok
             && self.engine.auto_english(raw);
-        ok.then(|| raw.clone())
+        ok.then(|| self.cased(raw))
+    }
+
+    /// 音節的按鍵當成英文時的樣子：Caps Lock 開著就是大寫
+    fn cased(&self, keys: &str) -> String {
+        if self.caps_lock {
+            keys.to_ascii_uppercase()
+        } else {
+            keys.to_string()
+        }
     }
 
     /// 英文優先：這個鍵和目前的音節衝突（`l` `o` → 兩個韻母）；不必照注音順序（`us` → ㄋㄧ）
@@ -857,7 +869,7 @@ impl Session {
         self.editor.cancel_entering_syllable();
         self.raw.clear();
         self.english_alt = None;
-        self.insert_latin(keys);
+        self.insert_latin(&self.cased(keys));
         self.english_word = !ended;
     }
 
@@ -1571,11 +1583,14 @@ impl Session {
             (self.mixed.english_candidate
                 && self.raw_english_ok
                 && self.engine.english_candidate(&raw))
-            .then_some(raw)
+            .then(|| self.cased(&raw))
         });
     }
 
     pub fn process_key(&mut self, ev: &KeyEvent) -> KeyResult {
+        if !ev.released {
+            self.caps_lock = ev.mods.caps_lock;
+        }
         let mut r = KeyResult::default();
         let mut commit = String::new();
         self.last_shape =
@@ -2497,7 +2512,7 @@ impl Session {
     pub fn preedit(&self) -> Preedit {
         let converted: Vec<char> = self.editor.display().chars().collect();
         let syllable = if self.showing_keys() {
-            self.raw.clone()
+            self.cased(&self.raw)
         } else {
             self.editor.syllable_buffer_display()
         };
