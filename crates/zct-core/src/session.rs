@@ -873,9 +873,10 @@ impl Session {
         self.english_word = !ended;
     }
 
-    /// 英文優先轉出的單字打到一半：字母、數字（含聲調鍵）都是字元本身；
-    /// 空白或標點（`, . / ; -` 等，照打出來）結束這個單字，Backspace 整個刪掉，
-    /// 其他鍵結束單字後照常處理（回傳 false）
+    /// 英文優先轉出的單字打到一半：字母、數字（含聲調鍵）、符號都是字元本身
+    /// （網址、檔名、縮寫：`google.com`、`it's`）；空白結束這個單字（英文的符號後面本來就接空白），
+    /// ` 再按符號鍵打出全形符號（「hello`,」→「hello，」）也結束單字。
+    /// Backspace 整個刪掉，其他鍵結束單字後照常處理（回傳 false）
     fn english_word_key(&mut self, ev: &KeyEvent) -> bool {
         if !self.english_word {
             return false;
@@ -888,7 +889,21 @@ impl Session {
             self.english_word = false;
             return false;
         }
+        // ` 前綴等下一個鍵：換成符號就是中文的標點，單字到此結束；不是符號鍵就當英文接著打
+        if self.symbol_prefix {
+            let mut r = KeyResult::default();
+            if self.symbol_prefix_key(ev, &mut r) {
+                self.english_word = false;
+                return true;
+            }
+        }
         match ev.key {
+            Key::Char(b'`')
+                if !ev.mods.shift && self.punct.primary.backtick() && !self.symbol_prefix =>
+            {
+                self.insert_latin("`");
+                self.symbol_prefix = true;
+            }
             Key::Char(c) => {
                 let c = if c.is_ascii_alphabetic() {
                     if ev.mods.shift ^ ev.mods.caps_lock {
@@ -902,11 +917,6 @@ impl Session {
                     c
                 };
                 self.insert_latin(&(c as char).to_string());
-                // 標點也完成這個單字（「hello,」），之後的鍵回到注音
-                if c.is_ascii_punctuation() {
-                    self.english_word = false;
-                    self.commit_if_only_latin();
-                }
             }
             Key::Numpad(c) => self.insert_latin(&(c as char).to_string()),
             Key::Space => {
@@ -926,7 +936,7 @@ impl Session {
         true
     }
 
-    /// 英文單字打完（空白、標點）時組字區只有英文：直接送出，不必等 Enter。
+    /// 英文單字打完（空白）時組字區只有英文：直接送出，不必等 Enter。
     /// App 才看得到打好的字，例如瀏覽器網址列打「gg 」切換搜尋引擎。有中文時留在組字區，還能改字
     fn commit_if_only_latin(&mut self) {
         let only_latin = !self.editor.is_empty()

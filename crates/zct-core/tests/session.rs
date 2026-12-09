@@ -2887,38 +2887,45 @@ fn english_first_word_keeps_shift_case_and_ends_on_other_keys() {
     assert_eq!(h.s.mode(), InputMode::Chinese);
 }
 
-/// 英文優先：標點也完成單字，之後的鍵回到注音；Backspace 一次只刪一個字元
+/// 英文優先：符號是單字的一部分（網址、檔名、縮寫），符號後面的空白才結束單字
 #[test]
-fn english_first_punctuation_finishes_the_word() {
-    // 任何標點都算：` [ ] = ' \ 與 Shift 的符號
-    for p in [",", ".", "/", ";", "-", "`", "[", "]", "=", "'", "\\"] {
+fn english_first_symbols_stay_in_the_word_until_space() {
+    let cases = [
+        ("google.com.tw ", "google.com.tw "), // .tw 本來會變成注音
+        ("readme.md ", "readme.md "),
+        ("e-mail ", "e-mail "),
+        ("foo/bar ", "foo/bar "),
+        ("hello, su3", "hello, 你"), // 符號＋空白，之後回到注音
+        ("love; su3", "love; 你"),
+    ];
+    for (keys, want) in cases {
         let mut h = english_first();
-        h.type_str(&format!("love{p}su3"));
-        assert_eq!(h.text(), format!("love{p}你"), "{p}");
-        assert_eq!(h.committed, format!("love{p}"), "只有英文：打完就送出");
+        h.type_str(keys);
+        assert_eq!(h.text(), want, "{keys}");
     }
-    for (key, p) in [(b'1', '!'), (b'`', '~'), (b'[', '{'), (b'\'', '"')] {
-        let mut h = english_first();
-        h.type_str("love");
-        h.press(Key::Char(key), Mods::shift());
-        assert_eq!(h.committed, format!("love{p}"));
-    }
-    // 前面有中文：留在組字區，還能改字
+    // Shift 的符號也一樣
     let mut h = english_first();
-    h.type_str("su3 love");
+    h.type_str("love");
     h.press(Key::Char(b'1'), Mods::shift());
-    assert_eq!(h.s.preedit().text, "你 love!");
-    h.press(Key::Backspace, Mods::NONE);
-    assert_eq!(
-        h.s.preedit().text,
-        "你 love",
-        "標點之後是完成的單字：只刪一個字元"
-    );
-    h.press(Key::Backspace, Mods::NONE);
-    assert_eq!(h.s.preedit().text, "你 lov");
+    assert_eq!(h.s.preedit().text, "love!");
+    assert_eq!(h.committed, "", "還沒按空白：單字還在打");
+    h.type_str(" ");
+    assert_eq!(h.committed, "love! ");
 }
 
-/// 英文優先：組字區只有英文時，單字打完（空白、標點）就送出，App 才看得到（瀏覽器網址列的「gg 」）
+/// 英文優先：單字後面 ` 再按符號鍵打出全形符號，單字到此結束
+#[test]
+fn english_first_backtick_symbol_finishes_the_word() {
+    let mut h = english_first();
+    h.type_str("hello`,su3");
+    assert_eq!(h.text(), "hello，你");
+    // ` 後面接空白：` 留著當一般字元，空白結束單字
+    let mut h = english_first();
+    h.type_str("love` ");
+    assert_eq!(h.text(), "love` ");
+}
+
+/// 英文優先：組字區只有英文時，單字打完（空白）就送出，App 才看得到（瀏覽器網址列的「gg 」）
 #[test]
 fn english_first_commits_english_only_composition() {
     let mut h = english_first();
