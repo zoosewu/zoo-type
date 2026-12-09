@@ -171,7 +171,7 @@ const GENERAL: &[(&str, &str, &str)] = &[
     (
         "input.punctuation",
         "輸入",
-        "全形（，。？）或半形（,.?），所有 App 共用。",
+        "符號用全形（＂？）或半形（\"?），所有 App 共用；` 再按符號鍵一律是全形（，。）。",
     ),
     (
         "toggle.shift",
@@ -225,7 +225,7 @@ const GENERAL: &[(&str, &str, &str)] = &[
     (
         "punctuation.primary",
         "",
-        "鍵帽下排的字元：` 再按 , → ，、` 再按 1 → １、` 按兩下 → `。用右 Alt 時，App 收不到右 Alt 組合鍵。",
+        "鍵帽下排的字元：` 再按 , → ，、` 再按 1 → １、` 按兩下 → ｀。用右 Alt 時，App 收不到右 Alt 組合鍵。",
     ),
     (
         "punctuation.secondary",

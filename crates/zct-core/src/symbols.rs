@@ -7,7 +7,7 @@
 //!   或 `` ` `` / 右 Alt + Shift + 鍵（這時 Shift + 鍵改出中文標點：，。；、「」）
 //!
 //! `` ` `` 和右 Alt 是同一層的兩種按法：`` ` `` 先按一下，右 Alt 按住。
-//! 半形永遠是全形同一個鍵的半形版，只差寬度。
+//! 經過 `` ` `` / 右 Alt 的一律是全形；其他符號跟著目前的全形／半形（半形就是同一個鍵的半形版）。
 
 use serde::{Deserialize, Serialize};
 
@@ -111,11 +111,11 @@ pub fn symbol(c: u8, shift: bool, layer: bool, width: Width, style: SymbolStyle)
         if !c.is_ascii_graphic() {
             return None;
         }
+        // 經過 ` / 右 Alt 一律全形，不管目前的全形／半形
         let key = if shift { shifted(c) } else { c };
-        return Some(match width {
-            Width::Half => key as char,
-            Width::Full if key == b'.' => '。',
-            Width::Full => fullwidth(key),
+        return Some(match key {
+            b'.' => '。',
+            _ => fullwidth(key),
         });
     }
     let key = if shift {
@@ -209,7 +209,9 @@ mod tests {
         assert_eq!(ra(b'[', true, Full), Some('｛'));
         assert_eq!(ra(b'-', true, Full), Some('＿'));
         assert_eq!(ra(b'=', true, Full), Some('＋'));
-        assert_eq!(ra(b',', false, Half), Some(','));
-        assert_eq!(ra(b'1', true, Half), Some('!'));
+        // 經過 ` / 右 Alt 一律全形：半形模式也一樣
+        assert_eq!(ra(b',', false, Half), Some('，'));
+        assert_eq!(ra(b'1', true, Half), Some('！'));
+        assert_eq!(ra(b'.', false, Half), Some('。'));
     }
 }

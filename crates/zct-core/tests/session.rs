@@ -537,6 +537,21 @@ fn chinese_symbol_style_and_its_half_width() {
     assert_eq!(h.s.preedit().text, "天氣,.");
 }
 
+/// 半形時：沒經過 ` 的符號是半形（和英文鍵盤一樣），` 再按符號鍵還是全形
+#[test]
+fn backtick_symbols_stay_full_width_in_half_mode() {
+    let mut h = Harness::new();
+    h.press(Key::Space, Mods::shift());
+    assert_eq!(h.s.width(), zct_core::Width::Half);
+    h.press(Key::Char(b'\''), Mods::shift());
+    h.press(Key::Char(b'9'), Mods::shift());
+    h.press(Key::Char(b'['), Mods::NONE);
+    h.type_str("`,`.`;");
+    h.press(Key::Char(b'`'), Mods::NONE);
+    h.press(Key::Char(b'/'), Mods::shift());
+    assert_eq!(h.text(), "\"([，。；？");
+}
+
 #[test]
 fn right_alt_follows_keycaps_for_every_key() {
     let ralt = Mods {
