@@ -3056,3 +3056,21 @@ fn terminated_composition_keeps_the_unfinished_syllable() {
     h.type_str(",3");
     assert_eq!(h.s.preedit().text, "雪");
 }
+
+/// 注音打到一半切英文再切回中文：剛才的按鍵不會跟著下一個鍵冒出來
+#[test]
+fn shift_tap_drops_the_unfinished_syllable_for_good() {
+    let mut c = Config::default();
+    c.mixed.english = zct_core::config::EnglishWords::EnglishFirst;
+    c.mixed.typing = zct_core::config::TypingDisplay::Keys;
+    let mut h = Harness::with_config(c);
+    h.type_str(".md");
+    assert_eq!(h.s.preedit().text, ".md");
+    let r = h.tap_shift();
+    assert!(r.preedit.text.is_empty() && r.candidates.is_none());
+    let r = h.tap_shift();
+    assert!(r.preedit.text.is_empty() && r.candidates.is_none());
+    h.press(Key::Char(b'a'), Mods::NONE);
+    assert_eq!(h.s.preedit().text, "a", "不接上剛才的 .md");
+    assert_eq!(h.s.candidates().unwrap().items, vec!["ㄇ"]);
+}

@@ -2410,6 +2410,10 @@ impl Session {
         }
         let text = self.take_commit();
         self.editor.clear();
+        // 取消的音節的按鍵與英文單字狀態一起清掉，不然下一個鍵會接上剛才的按鍵（「.md」+「a」）
+        self.raw.clear();
+        self.english_alt = None;
+        self.english_word = false;
         text
     }
 
