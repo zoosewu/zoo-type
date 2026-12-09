@@ -876,7 +876,7 @@ impl Session {
     /// 英文優先轉出的單字打到一半：字母、數字（含聲調鍵）、符號都是字元本身
     /// （網址、檔名、縮寫：`google.com`、`it's`）；空白結束這個單字（英文的符號後面本來就接空白），
     /// ` 再按符號鍵打出全形符號（「hello`,」→「hello，」）也結束單字。
-    /// Backspace 整個刪掉，其他鍵結束單字後照常處理（回傳 false）
+    /// Backspace 刪到上一個符號為止，其他鍵結束單字後照常處理（回傳 false）
     fn english_word_key(&mut self, ev: &KeyEvent) -> bool {
         if !self.english_word {
             return false;
@@ -925,8 +925,8 @@ impl Session {
                 self.commit_if_only_latin();
             }
             Key::Backspace => {
-                self.delete_word_before_cursor();
-                self.english_word = false;
+                self.symbol_prefix = false;
+                self.english_word = self.delete_word_part_before_cursor();
             }
             _ => {
                 self.english_word = false;
@@ -1571,19 +1571,33 @@ impl Session {
         self.editor.cancel_entering_syllable();
     }
 
-    /// 游標前還沒完成的英文單字（連續的非空白字元）整個刪掉
-    fn delete_word_before_cursor(&mut self) {
-        loop {
-            let c = self.editor.cursor();
-            let in_word = c > 0
-                && self.editor.symbols()[c - 1]
-                    .to_char()
-                    .is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_graphic());
-            if !in_word {
-                break;
-            }
+    /// 游標前的字元：英文單字裡的字元（非空白的 ASCII）才有值
+    fn latin_before_cursor(&self) -> Option<u8> {
+        let c = self.editor.cursor();
+        (c > 0)
+            .then(|| self.editor.symbols()[c - 1].to_char())
+            .flatten()
+            .filter(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_graphic())
+            .map(|s| s.as_bytes()[0])
+    }
+
+    /// 還沒完成的英文單字按 Backspace：刪掉最後一個符號後面的字母數字（`google.com` → `google.`）；
+    /// 游標前就是符號時只刪這個符號。回傳單字是不是還有剩
+    fn delete_word_part_before_cursor(&mut self) -> bool {
+        if self
+            .latin_before_cursor()
+            .is_some_and(|b| b.is_ascii_punctuation())
+        {
             self.chewing_key(Key::Backspace);
+        } else {
+            while self
+                .latin_before_cursor()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+            {
+                self.chewing_key(Key::Backspace);
+            }
         }
+        self.latin_before_cursor().is_some()
     }
 
     /// 音節完成：候選窗要附上的另一個選項 —— 自訂縮寫的詞優先，其次是英文單字

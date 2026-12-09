@@ -2913,6 +2913,35 @@ fn english_first_symbols_stay_in_the_word_until_space() {
     assert_eq!(h.committed, "love! ");
 }
 
+/// 英文優先：還沒完成的單字按 Backspace 刪到上一個符號為止，符號一次刪一個；單字還有剩就接著打英文
+#[test]
+fn english_first_backspace_stops_at_symbols() {
+    let mut h = english_first();
+    h.type_str("google.com");
+    h.press(Key::Backspace, Mods::NONE);
+    assert_eq!(h.s.preedit().text, "google.");
+    h.press(Key::Backspace, Mods::NONE);
+    assert_eq!(h.s.preedit().text, "google");
+    h.type_str(".tw ");
+    assert_eq!(h.text(), "google.tw ", "單字還在：.tw 照樣是英文");
+
+    let mut h = english_first();
+    h.type_str("google.com");
+    for _ in 0..3 {
+        h.press(Key::Backspace, Mods::NONE);
+    }
+    assert_eq!(h.s.preedit().text, "");
+    h.type_str("su3");
+    assert_eq!(h.s.preedit().text, "你", "整個刪光後回到注音");
+
+    // ` 前綴刪掉後不再等符號鍵
+    let mut h = english_first();
+    h.type_str("love`");
+    h.press(Key::Backspace, Mods::NONE);
+    h.type_str(", ");
+    assert_eq!(h.text(), "love, ");
+}
+
 /// 英文優先：單字後面 ` 再按符號鍵打出全形符號，單字到此結束
 #[test]
 fn english_first_backtick_symbol_finishes_the_word() {
