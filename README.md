@@ -2,6 +2,12 @@
 
 大千排列的繁體注音輸入法，Rust 核心。支援 Windows 10 / 11（64 位元）；macOS 15 以上已有初版 InputMethodKit 前端。
 
+> **使用前請先知道**
+>
+> - 這是作者為自己客製化的輸入法，很多行為照作者的打字習慣設計，不一定適合每個人。
+> - 會頻繁改版，按鍵行為可能隨版本改變。
+> - 需要不同的行為，歡迎 fork 後自己調整（依 [授權](#授權) 的條款）。
+
 ## 安裝
 
 到 [Releases](https://github.com/zoosewu/zoo-type/releases) 下載 `zoo-type-<版本>-windows-x64-setup.exe` 執行（需要系統管理員權限）。
