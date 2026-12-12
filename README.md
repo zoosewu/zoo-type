@@ -1,6 +1,6 @@
 # Zoo Type
 
-大千排列的繁體注音輸入法，Rust 核心。支援 Windows 10 / 11（64 位元）；macOS 15 以上已有初版 InputMethodKit 前端。
+大千排列的繁體注音輸入法，Rust 核心。支援 Windows 10 / 11（64 位元，64 位元與 32 位元的 App 都能用）；macOS 15 以上已有初版 InputMethodKit 前端。
 
 > **使用前請先知道**
 >

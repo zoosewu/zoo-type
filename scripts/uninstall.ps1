@@ -84,13 +84,16 @@ foreach ($b in $bases) {
     $current = Join-Path $b 'current.txt'
     if (Test-Path $current) {
         $dir = Join-Path $b ((Get-Content $current)[0])
-        $dlls += (Join-Path $dir 'zoo_type.dll'), (Join-Path $dir 'zct_tsf.dll')
+        $dlls += (Join-Path $dir 'zoo_type.dll'), (Join-Path $dir 'zct_tsf.dll'), (Join-Path $dir 'zoo_type_x86.dll')
     }
     $dlls += Join-Path $b 'zct_tsf.dll'
 }
+# 32 位元的 DLL 要用 32 位元的 regsvr32 解除（寫在 32 位元的 COM 登錄）
+$system64 = if ([Environment]::Is64BitProcess) { 'System32' } else { 'Sysnative' }
 foreach ($dll in $dlls | Where-Object { Test-Path $_ }) {
     Write-Host "解除 TSF 註冊：$dll"
-    Start-Process regsvr32.exe -ArgumentList '/u', '/s', "`"$dll`"" -Wait
+    $dir = if ((Split-Path -Leaf $dll) -eq 'zoo_type_x86.dll') { 'SysWOW64' } else { $system64 }
+    Start-Process (Join-Path $env:SystemRoot "$dir\regsvr32.exe") -ArgumentList '/u', '/s', "`"$dll`"" -Wait
 }
 
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $ch.Dir -ErrorAction SilentlyContinue

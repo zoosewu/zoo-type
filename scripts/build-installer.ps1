@@ -3,7 +3,7 @@
 .SYNOPSIS
   產生正式安裝檔 target\installer\zoo-type-<版本>-windows-x64-setup.exe
 .DESCRIPTION
-  先執行：cargo build --release --workspace、scripts/fetch-dict.sh
+  先執行：cargo build --release --workspace、cargo build-x86（32 位元的輸入法 DLL）、scripts/fetch-dict.sh
   版號取自 Cargo.toml 的 [workspace.package] version。
   需要 Inno Setup 6（ISCC.exe）：本機 winget install JRSoftware.InnoSetup；CI 用 choco 或預裝的版本。
 .PARAMETER Iscc
@@ -34,14 +34,18 @@ if (-not $Iscc) {
 }
 if (-not $Iscc) { throw '找不到 ISCC.exe（Inno Setup 6）' }
 
-foreach ($f in @("$release\zoo_type.dll", "$release\zoo-type-service.exe", "$release\zoo-type-settings.exe", "$release\zoo-type-updater.exe", "$dict\static_dict.bin", "$dict\tsi.csv", "$dict\ngram.bin")) {
-    if (-not (Test-Path $f)) { throw "找不到 $f；請先 cargo build --release --workspace 並執行 scripts/fetch-dict.sh" }
+# 32 位元的 App（例如 PCMan）只能載入 32 位元的輸入法 DLL
+$dll32 = Join-Path $root 'target\i686-pc-windows-msvc\release\zoo_type.dll'
+
+foreach ($f in @("$release\zoo_type.dll", $dll32, "$release\zoo-type-service.exe", "$release\zoo-type-settings.exe", "$release\zoo-type-updater.exe", "$dict\static_dict.bin", "$dict\tsi.csv", "$dict\ngram.bin")) {
+    if (-not (Test-Path $f)) { throw "找不到 $f；請先 cargo build --release --workspace、cargo build-x86 並執行 scripts/fetch-dict.sh" }
 }
 
 Write-Host "整理檔案：$stage"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage, "$stage\dict" | Out-Null
 Copy-Item "$release\zoo_type.dll", "$release\zoo-type-service.exe", "$release\zoo-type-settings.exe", "$release\zoo-type-updater.exe" $stage
+Copy-Item $dll32 (Join-Path $stage 'zoo_type_x86.dll')
 Copy-Item "$dict\*" "$stage\dict"
 Copy-Item (Join-Path $root 'LICENSE') $stage
 Copy-Item (Join-Path $root 'installer\THIRD-PARTY-NOTICES.txt') $stage

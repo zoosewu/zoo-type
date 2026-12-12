@@ -68,6 +68,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          # 32 位元的輸入法 DLL（32 位元的 App 只能載入 32 位元的 DLL）
+          targets: i686-pc-windows-msvc
 
       - uses: Swatinem/rust-cache@v2
 
@@ -101,5 +103,17 @@ jobs:
       - name: 測試
         run: cargo test --workspace --locked
 
+      # 32 位元的 App 載入的 DLL：指標寬度不同，要在 32 位元下檢查與測試
+      - name: 32 位元輸入法 DLL 的 Clippy 與測試
+        run: |
+          cargo clippy -p zct-tsf --all-targets --locked --target i686-pc-windows-msvc -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy -p zct-tsf --all-targets --locked --features dev --target i686-pc-windows-msvc --target-dir target/dev -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p zct-tsf -p zct-ipc --locked --target i686-pc-windows-msvc
+
       - name: Release 建置
-        run: cargo build --workspace --release --locked
+        run: |
+          cargo build --workspace --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build-x86 --locked

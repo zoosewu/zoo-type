@@ -140,6 +140,9 @@ jobs:
 
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          # 32 位元的輸入法 DLL（32 位元的 App 只能載入 32 位元的 DLL）
+          targets: i686-pc-windows-msvc
 
       - uses: Swatinem/rust-cache@v2
 
@@ -164,7 +167,10 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Release 建置
-        run: cargo build --workspace --release --locked
+        run: |
+          cargo build --workspace --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build-x86 --locked
 
       - name: Inno Setup
         shell: pwsh

@@ -3,7 +3,7 @@
 .SYNOPSIS
   安裝核心（開發版 install-dev.ps1 與正式安裝程式共用）：版本資料夾裡的檔案已經放好，這裡負責其餘步驟。
 .PARAMETER Dest
-  版本資料夾，例如 C:\Program Files\ZooType\0.1.0；裡面要有 zoo_type.dll、zoo-type-service.exe、zoo-type-settings.exe、dict\
+  版本資料夾，例如 C:\Program Files\ZooType\0.1.0；裡面要有 zoo_type.dll、zoo_type_x86.dll、zoo-type-service.exe、zoo-type-settings.exe、dict\
 .PARAMETER Part
   System：需要系統管理員權限的部分（註冊 TSF、current.txt、清除舊版）
   User：每個使用者各自的設定（開機自動啟動、鍵盤清單、學習資料位置），要以使用者本人的身分執行
@@ -38,7 +38,11 @@ $Dest = (Resolve-Path $Dest).Path
 $base = Split-Path -Parent $Dest
 $name = Split-Path -Leaf $Dest
 $dll = Join-Path $Dest 'zoo_type.dll'
+# 輸入法 DLL 會被載入每個 App 的程序裡，32 位元的 App（例如 PCMan）只能載入 32 位元的 DLL，
+# 所以兩種都要註冊（各自寫進 64 位元與 32 位元的 COM 登錄）
+$dll32 = Join-Path $Dest 'zoo_type_x86.dll'
 $tip = $ch.Tip
+$clsid = ([regex]::Matches($tip, '\{[^}]+\}') | Select-Object -First 1).Value
 $official = $Channel -eq 'official'
 # 版本資料夾之前的安裝方式直接放在根目錄的檔案
 $legacyNames = @('zct_tsf.dll', 'zct-service.exe', 'zct-settings.exe', 'zct.ico', 'dict')
@@ -50,7 +54,7 @@ function Test-VersionDir([System.IO.FileSystemInfo]$item) {
     $item.PSIsContainer -and ((Test-Path (Join-Path $item.FullName 'zoo_type.dll')) -or (Test-Path (Join-Path $item.FullName 'zct_tsf.dll')))
 }
 
-foreach ($f in @('zoo_type.dll', 'zoo-type-service.exe', 'zoo-type-settings.exe', 'dict\static_dict.bin')) {
+foreach ($f in @('zoo_type.dll', 'zoo_type_x86.dll', 'zoo-type-service.exe', 'zoo-type-settings.exe', 'dict\static_dict.bin')) {
     if (-not (Test-Path (Join-Path $Dest $f))) { throw "版本資料夾缺少 $f：$Dest" }
 }
 
@@ -135,9 +139,23 @@ public static extern bool MoveFileEx(string existing, string replacement, int fl
     # 圖示用固定路徑的複本（見 crates/zct-tsf/src/register.rs 的 icon_path）；被讀取中而無法覆蓋時沿用舊的（圖示一樣）
     try { Copy-Item $dll (Join-Path $base 'zoo-type-icon.dll') -Force -ErrorAction Stop } catch { Write-Host '  沿用原本的圖示檔' }
 
-    Write-Host '註冊 TSF 文字服務'
-    $p = Start-Process regsvr32.exe -ArgumentList '/s', "`"$dll`"" -Wait -PassThru
-    if ($p.ExitCode -ne 0) { throw "regsvr32 失敗（$($p.ExitCode)）" }
+    Write-Host '註冊 TSF 文字服務（64 位元與 32 位元）'
+    # 32 位元的 PowerShell 看到的 System32 其實是 SysWOW64，要從 Sysnative 才拿得到 64 位元的 regsvr32
+    $system64 = if ([Environment]::Is64BitProcess) { 'System32' } else { 'Sysnative' }
+    $regsvr = @(
+        @{ Exe = Join-Path $env:SystemRoot "$system64\regsvr32.exe"; Dll = $dll; View = 'Registry64' },
+        @{ Exe = Join-Path $env:SystemRoot 'SysWOW64\regsvr32.exe'; Dll = $dll32; View = 'Registry32' }
+    )
+    foreach ($r in $regsvr) {
+        $p = Start-Process $r.Exe -ArgumentList '/s', "`"$($r.Dll)`"" -Wait -PassThru
+        if ($p.ExitCode -ne 0) { throw "regsvr32 失敗（$($p.ExitCode)）：$($r.Dll)" }
+        # 確認 App 真的找得到：這個位元的 COM 登錄指向剛註冊的 DLL（少了任何一種，那種位元的 App 就完全打不了字）
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', $r.View)
+        $key = $hklm.OpenSubKey("SOFTWARE\Classes\CLSID\$clsid\InprocServer32")
+        $registered = if ($key) { $key.GetValue('') } else { $null }
+        $hklm.Close()
+        if ($registered -ne $r.Dll) { throw "註冊後找不到 $($r.View) 的 COM 登錄（$clsid → $registered）" }
+    }
 
     Write-Host "目前版本：$name（協定 $protocol）"
 

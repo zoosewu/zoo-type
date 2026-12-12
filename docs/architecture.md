@@ -1,7 +1,7 @@
 # 動物園輸入法 架構設計
 
 > 程式內部代號為 ZCT（crate 名稱 `zct-*`、環境變數 `ZCT_HOME` 等）。使用者看得到的名稱：安裝資料夾 `C:\Program Files\ZooType`、
-> 資料資料夾 `%APPDATA%\ZooType`、程式 `zoo_type.dll`、`zoo-type-service.exe`、`zoo-type-settings.exe`。
+> 資料資料夾 `%APPDATA%\ZooType`、程式 `zoo_type.dll`（32 位元 App 載入的是 `zoo_type_x86.dll`）、`zoo-type-service.exe`、`zoo-type-settings.exe`。
 > 改名前的 `ZCT` / `%APPDATA%\zct` 會在安裝與第一次啟動時自動搬移或清除。
 
 > 對應需求：[requirements.md](requirements.md)　查證：[research.md](research.md)
@@ -29,7 +29,7 @@ macOS：動物園輸入法.app（IMK 程序）直接內嵌 zct-core，不需要 
 | `zct-host` | lib | 全部 | 主機層：引擎開啟、存檔備份、git 同步、凍結與恢復、搬移資料；session 生命週期、設定熱載入、AI 背景請求、遊戲模式、組字提示列、中英狀態記憶、提示文字 |
 | `zct-ipc` | lib | Windows | DLL ↔ 服務程序的訊息格式與編解碼（固定長度二進位，無配置） |
 | `zct-service` | bin | Windows | 常駐服務：session 管理、候選窗繪製、系統匣 |
-| `zct-tsf` | cdylib | Windows | TSF 文字服務（x86 / x64 / ARM64） |
+| `zct-tsf` | cdylib | Windows | TSF 文字服務：DLL 載入在每個 App 的程序裡，App 是幾位元就要有那個位元的 DLL。目前出 x64 與 x86（`zoo_type_x86.dll`，給 PCMan 等 32 位元 App），兩種都註冊，install.ps1 註冊後檢查兩邊的 COM 登錄；ARM64 尚未提供 |
 | `zct-ffi` | staticlib | macOS | C ABI（cbindgen）給 Swift 前端 |
 | `zct-settings` | bin | 全部 | Slint 設定 GUI |
 

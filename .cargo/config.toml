@@ -1,4 +1,7 @@
 # 開發版：另一套獨立的輸入法（zct-core 的 dev feature），建置結果放在 target/dev，不會蓋掉正式版的 target/release
-# 用法：cargo build-dev，再以系統管理員身分執行 scripts/install-dev.ps1
+# 用法：cargo build-dev 與 cargo build-dev-x86，再以系統管理員身分執行 scripts/install-dev.ps1
+# 32 位元的 App（例如 PCMan）只能載入 32 位元的 DLL，所以輸入法 DLL 另外建一份 32 位元版
 [alias]
 build-dev = "build --release --workspace --features zct-tsf/dev,zct-service/dev,zct-settings/dev --target-dir target/dev"
+build-dev-x86 = "build --release -p zct-tsf --features dev --target i686-pc-windows-msvc --target-dir target/dev"
+build-x86 = "build --release -p zct-tsf --target i686-pc-windows-msvc"

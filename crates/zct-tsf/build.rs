@@ -22,8 +22,15 @@ fn channel_icon_and_name(what: &str) -> (std::path::PathBuf, String) {
 
 fn main() {
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
-        let (icon, name) = channel_icon_and_name("");
-        let rc = write_version_rc(&name, "zoo_type.dll", true, Some(&icon));
+        // 32 位元版給 32 位元的 App 載入，安裝時改名放在 64 位元版旁邊（見 scripts/install.ps1）
+        let x86 = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86");
+        let (icon, name) = channel_icon_and_name(if x86 { "32 位元" } else { "" });
+        let file = if x86 {
+            "zoo_type_x86.dll"
+        } else {
+            "zoo_type.dll"
+        };
+        let rc = write_version_rc(&name, file, true, Some(&icon));
         embed_resource::compile_for_cdylib(rc, embed_resource::NONE)
             .manifest_required()
             .unwrap();
