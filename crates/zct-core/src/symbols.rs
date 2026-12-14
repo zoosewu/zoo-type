@@ -2,7 +2,7 @@
 //!
 //! 大千排列中 `, . / ; -` 和數字、字母都是注音鍵。符號分兩種，打法各自可以設定：
 //!
-//! - **主要符號**（鍵帽下排：，。；＇／－＝１ｗ…）：`` ` `` 再按那個鍵，或按住右 Alt + 那個鍵
+//! - **主要符號**（鍵帽下排：，。；、／－＝１ｗ…）：`` ` `` 再按那個鍵，或按住右 Alt + 那個鍵
 //! - **次要符號**（鍵帽上排：：＂＜＞？＿＋｛…）：Shift + 鍵（預設），
 //!   或 `` ` `` / 右 Alt + Shift + 鍵（這時 Shift + 鍵改出中文標點：，。；、「」）
 //!
@@ -107,7 +107,7 @@ fn chinese_half(c: u8) -> char {
 /// `c` 是沒按 Shift 時的按鍵字元；`layer`：經過 `` ` `` 或右 Alt（照鍵帽輸出）。
 pub fn symbol(c: u8, shift: bool, layer: bool, width: Width, style: SymbolStyle) -> Option<char> {
     if layer {
-        // ` / 右 Alt + 任何鍵：照鍵帽輸出（，。沿用中文的句讀）
+        // ` / 右 Alt + 任何鍵：照鍵帽輸出，但 . ' 用中文的句讀（。、）；＇ 從組字區按 ↓ 選
         if !c.is_ascii_graphic() {
             return None;
         }
@@ -115,6 +115,7 @@ pub fn symbol(c: u8, shift: bool, layer: bool, width: Width, style: SymbolStyle)
         let key = if shift { shifted(c) } else { c };
         return Some(match key {
             b'.' => '。',
+            b'\'' => '、',
             _ => fullwidth(key),
         });
     }
@@ -199,7 +200,8 @@ const RELATED: &[&[char]] = &[
     &['：', ':', '﹕'],
     &['？', '?', '﹖'],
     &['！', '!', '﹗'],
-    &['＇', '\'', '‘', '’', '′'],
+    // ` ' 打出 、
+    &['、', '＇', '\'', '‘', '’', '′'],
     &['＂', '"', '“', '”', '″'],
     &['－', '-', '—', '–', '―', '～', '~'],
     &['＿', '_', '﹏'],
@@ -219,14 +221,18 @@ const RELATED: &[&[char]] = &[
     &['｀', '`'],
 ];
 
-/// `c` 的相關符號，`c` 排第一（打開選單直接 Enter 不會改掉原本的符號）；不在表裡回傳 None
+/// `c` 的相關符號：所有含 `c` 的那幾類（、是逗號類也是 ' 鍵打的），`c` 排第一
+/// （打開選單直接 Enter 不會改掉原本的符號）；不在表裡回傳 None
 pub fn related(c: char) -> Option<Vec<char>> {
-    let group = RELATED.iter().find(|g| g.contains(&c))?;
-    Some(
-        std::iter::once(c)
-            .chain(group.iter().copied().filter(|&x| x != c))
-            .collect(),
-    )
+    let mut out = vec![c];
+    for group in RELATED.iter().filter(|g| g.contains(&c)) {
+        for &x in group.iter() {
+            if !out.contains(&x) {
+                out.push(x);
+            }
+        }
+    }
+    (out.len() > 1).then_some(out)
 }
 
 #[cfg(test)]
@@ -257,6 +263,13 @@ mod tests {
         assert!(r.contains(&'」') && r.contains(&'）'));
         assert_eq!(related('，').unwrap()[..2], ['，', '、']);
         assert_eq!(related('中'), None);
+        // 、 在逗號類，也是 ' 鍵打的：兩類都列出
+        let r = related('、').unwrap();
+        assert_eq!(r[0], '、');
+        assert!(r.contains(&'，') && r.contains(&'＇'));
+        assert_eq!(symbol(b'\'', false, true, Full, Keyboard), Some('、'));
+        assert_eq!(symbol(b'\'', false, true, Half, Keyboard), Some('、'));
+        assert_eq!(symbol(b'\'', true, true, Full, Keyboard), Some('＂'));
     }
 
     fn s(c: u8, shift: bool, width: Width, style: SymbolStyle) -> Option<char> {

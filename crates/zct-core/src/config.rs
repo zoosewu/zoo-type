@@ -525,7 +525,7 @@ impl Default for ThemeConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct PunctuationConfig {
-    /// 主要符號（，。；＇／－…）："backtick" ` + 鍵 | "right_alt" 右 Alt + 鍵 | "both"
+    /// 主要符號（，。；、／－…）："backtick" ` + 鍵 | "right_alt" 右 Alt + 鍵 | "both"
     pub primary: crate::symbols::PrimarySymbols,
     /// 次要符號（：＂＜＞？…）："shift" Shift + 鍵 | "layer" ` / 右 Alt + Shift + 鍵（Shift + 鍵改出中文標點）
     pub secondary: crate::symbols::SecondarySymbols,

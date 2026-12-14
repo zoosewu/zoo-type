@@ -87,7 +87,7 @@ sort_by_frequency = true   # 候選字依常用程度與個人學習排序
 language_model = true      # 智慧選字：用內建的字 n-gram 語言模型挑最通順的首選（離線執行）
 
 [punctuation]
-primary = "backtick"       # 主要符號（，。；＇…）："backtick" ` + 鍵 | "right_alt" 右 Alt + 鍵 | "both"
+primary = "backtick"       # 主要符號（，。；、…）："backtick" ` + 鍵 | "right_alt" 右 Alt + 鍵 | "both"
 secondary = "shift"        # 次要符號（：＂＜＞…）："shift" Shift + 鍵 | "layer" ` / 右 Alt + Shift + 鍵
 
 # 自訂符號：優先於上面的對照，鍵名寫法同快捷鍵
@@ -105,7 +105,7 @@ secondary = "shift"        # 次要符號（：＂＜＞…）："shift" Shift +
 
 | 打法 | 例子（全形） |
 |------|------|
-| `` ` `` 再按一個鍵（主要符號，預設） | `` ` `` `,` → ，、`` ` `` `.` → 。、`` ` `` `1` → １、`` ` `` `` ` `` → ｀ |
+| `` ` `` 再按一個鍵（主要符號，預設） | `` ` `` `,` → ，、`` ` `` `.` → 。、`` ` `` `'` → 、、`` ` `` `1` → １、`` ` `` `` ` `` → ｀ |
 | 右 Alt + 鍵（`primary = "right_alt"` 或 `"both"`） | 右 Alt + , → ，（按住右 Alt，效果和 `` ` `` 相同） |
 | Shift + 鍵（次要符號，預設） | Shift + , → ＜、Shift + ' → ＂、Shift + ; → ： |
 | `` ` `` 再按 Shift + 鍵（`secondary = "layer"`） | `` ` `` Shift + [ → ｛；這時 Shift + 鍵改出中文標點：，。；、「」 |
