@@ -377,7 +377,15 @@ pub struct Session {
     menu: Option<Menu>,
     /// 按了 `，等下一個鍵換成那個鍵帽上的符號
     symbol_prefix: bool,
+    /// 這個輸入 context 最近送出的文字（最多 [`RECENT_MAX`] 字；焦點離開或 App 中止組字時清掉）：
+    /// ` ] 找還沒關上的括號用
+    recent: String,
+    /// 組字區裡的符號按 ↓：相關符號的選單（第幾個字, 選單）
+    symbol_pick: Option<(usize, ListPick)>,
 }
+
+/// ` ] 往前找括號時，最多記住最近送出的幾個字
+const RECENT_MAX: usize = 500;
 
 impl Session {
     pub fn new(opts: &SessionOptions) -> Result<Session, SessionError> {
@@ -438,6 +446,8 @@ impl Session {
             picks: Vec::new(),
             menu: None,
             symbol_prefix: false,
+            recent: String::new(),
+            symbol_pick: None,
         })
     }
 
@@ -587,6 +597,7 @@ impl Session {
             || self.editor.is_selecting()
             || self.emoji.is_some()
             || self.reading.is_some()
+            || self.symbol_pick.is_some()
     }
 
     fn chinese_hotkey(&self, ev: &KeyEvent) -> bool {
@@ -630,7 +641,17 @@ impl Session {
             return None;
         }
         let style = self.punct.secondary.shift_style();
-        crate::symbols::symbol(c, ev.mods.shift, right_alt, self.width, style).map(String::from)
+        let paired = right_alt.then(|| self.paired(c, ev.mods.shift)).flatten();
+        paired
+            .or_else(|| crate::symbols::symbol(c, ev.mods.shift, right_alt, self.width, style))
+            .map(String::from)
+    }
+
+    /// ` / 右 Alt + ]：前面有還沒關上的括號時打出對應的關括號（「 → 」）
+    fn paired(&self, c: u8, shift: bool) -> Option<char> {
+        (c == b']' && !shift)
+            .then(|| crate::symbols::closing_bracket(&self.text_before_cursor()))
+            .flatten()
     }
 
     /// ` 前綴：` 再按一個鍵 → 那個鍵帽上的符號（和右 Alt 相同）；回傳是否已處理這個鍵
@@ -650,6 +671,7 @@ impl Session {
             {
                 // 刪掉等待中的 `，換成符號
                 self.chewing_key(Key::Backspace);
+                let sym = self.paired(c, ev.mods.shift).unwrap_or(sym);
                 self.insert_latin(&sym.to_string());
                 return true;
             }
@@ -704,8 +726,8 @@ impl Session {
         {
             return true;
         }
-        // Emoji、重新選字的讀音選擇中：除了組合鍵，按鍵都由選單處理
-        if self.emoji.is_some() || self.reading.is_some() {
+        // Emoji、重新選字的讀音、相關符號選擇中：除了組合鍵，按鍵都由選單處理
+        if self.emoji.is_some() || self.reading.is_some() || self.symbol_pick.is_some() {
             return !ev.mods.has_command_modifier();
         }
         if self.hotkeys.game_mode.matches(ev)
@@ -1356,6 +1378,50 @@ impl Session {
         }
     }
 
+    /// 組字區第 i 個字是符號（不是注音轉成的字）時，那個符號
+    fn symbol_at(&self, i: usize) -> Option<char> {
+        let sym = self.editor.symbols().get(i)?;
+        if sym.to_syllable().is_some() {
+            return None;
+        }
+        let s = sym.to_char()?;
+        let mut chars = s.chars();
+        chars.next().filter(|_| chars.next().is_none())
+    }
+
+    /// 相關符號選單的按鍵：選了就換掉組字區裡的那個符號，游標留在原處
+    fn symbol_pick_key(&mut self, ev: &KeyEvent) {
+        let per_page = self.per_page;
+        let Some((at, pick)) = self.symbol_pick.as_mut() else {
+            return;
+        };
+        let at = *at;
+        match pick.key(ev, per_page) {
+            ListAction::Stay => {}
+            ListAction::Cancel => self.symbol_pick = None,
+            ListAction::Choose(i) => {
+                let chosen = pick.items[i].clone();
+                self.symbol_pick = None;
+                let origin = self.editor.cursor();
+                self.move_cursor_to(at + 1);
+                self.chewing_key(Key::Backspace);
+                self.insert_latin(&chosen);
+                self.move_cursor_to(origin);
+            }
+        }
+    }
+
+    /// 游標前的文字：最近送出的加上組字區游標前的部分
+    fn text_before_cursor(&self) -> String {
+        let display: String = self
+            .editor
+            .display()
+            .chars()
+            .take(self.editor.cursor())
+            .collect();
+        format!("{}{display}", self.recent)
+    }
+
     /// 以目前組字內容（不含還在打的注音）當關鍵字開啟 Emoji 選擇；找不到時回傳提示
     fn open_emoji(&mut self) -> Option<String> {
         let keyword = self.editor.display();
@@ -1663,6 +1729,12 @@ impl Session {
                 self.reading_key(ev);
                 return self.finish(r, commit);
             }
+            if self.symbol_pick.is_some() {
+                if !ev.released {
+                    self.symbol_pick_key(ev);
+                }
+                return self.finish(r, commit);
+            }
             // Enter 送出整句之前：確認這次的選字修正
             if ev.key == Key::Enter
                 && !ev.mods.shift
@@ -1720,6 +1792,15 @@ impl Session {
                     .select_target()
                     .is_some_and(|i| self.sym_letter(i) || self.sym_space(i))
                 {
+                    return self.finish(r, commit);
+                }
+                // 游標停在符號上：列出同一類的符號（］→ 」』）…），不是 chewing 的符號分類選單
+                if !self.editor.entering_syllable()
+                    && let Some(at) = self.select_target()
+                    && let Some(items) = self.symbol_at(at).and_then(crate::symbols::related)
+                {
+                    let items = items.into_iter().map(String::from).collect();
+                    self.symbol_pick = Some((at, ListPick::new(items)));
                     return self.finish(r, commit);
                 }
                 if !self.editor.entering_syllable()
@@ -1960,6 +2041,12 @@ impl Session {
         }
         if !commit.is_empty() {
             self.last_char = commit.chars().last();
+            self.recent.push_str(&commit);
+            let extra = self.recent.chars().count().saturating_sub(RECENT_MAX);
+            if extra > 0 {
+                let cut = self.recent.char_indices().nth(extra).map_or(0, |(i, _)| i);
+                self.recent.drain(..cut);
+            }
             r.commit = Some(self.convert(&commit));
         }
         if self.editor.is_empty() {
@@ -2489,6 +2576,8 @@ impl Session {
         self.picks.clear();
         self.menu = None;
         self.symbol_prefix = false;
+        self.recent.clear();
+        self.symbol_pick = None;
     }
 
     /// 切到別的輸入法再切回來（重新連線）：`on_focus = "remember"` 時沿用上次的中英狀態
@@ -2609,6 +2698,9 @@ impl Session {
         }
         if let Some(pick) = &self.reading {
             return Some(pick.list.page(self.per_page));
+        }
+        if let Some((_, pick)) = &self.symbol_pick {
+            return Some(pick.page(self.per_page));
         }
         if !self.editor.is_selecting() {
             return self.typing_popup();

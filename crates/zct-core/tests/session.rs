@@ -3125,3 +3125,66 @@ fn shift_tap_drops_the_unfinished_syllable_for_good() {
     assert_eq!(h.s.preedit().text, "a", "不接上剛才的 .md");
     assert_eq!(h.s.candidates().unwrap().items, vec!["ㄇ"]);
 }
+
+/// ` ] 關上前面還沒關的括號；組字區裡的和剛送出的都算
+#[test]
+fn backtick_bracket_closes_the_open_bracket() {
+    let mut h = Harness::new();
+    h.press(Key::Char(b'['), Mods::NONE);
+    assert_eq!(h.s.preedit().text, "［");
+    let mut h = Harness::new();
+    h.type_str("`[su3`]");
+    assert_eq!(h.s.preedit().text, "［你］");
+
+    // 前面是「（組字區裡）
+    let mut h = Harness::with_config(symbol_keys(
+        PrimarySymbols::Backtick,
+        SecondarySymbols::Layer,
+    ));
+    h.type_str("[su3`]");
+    assert_eq!(h.s.preedit().text, "「你」");
+    // 已經送出的也算
+    let mut h = Harness::with_config(symbol_keys(
+        PrimarySymbols::Backtick,
+        SecondarySymbols::Layer,
+    ));
+    h.type_str("[su3");
+    h.press(Key::Enter, Mods::NONE);
+    h.type_str("ji3`]");
+    assert_eq!(h.text(), "「你我」");
+    // 沒有還沒關的括號：照鍵帽打出 ］
+    let mut h = Harness::new();
+    h.type_str("su3`]");
+    assert_eq!(h.s.preedit().text, "你］");
+}
+
+/// 組字區裡的符號按 ↓：列出同一類的符號，選了就換掉那個符號
+#[test]
+fn down_on_a_symbol_lists_related_symbols() {
+    let mut h = Harness::new();
+    h.type_str("su3`]");
+    let r = h.press(Key::Down, Mods::NONE);
+    let items = r.candidates.unwrap().items;
+    assert_eq!(items[0], "］", "原本的符號排第一");
+    assert!(items.contains(&"」".to_string()) && items.contains(&"）".to_string()));
+    let n = items.iter().position(|s| s == "」").unwrap() + 1;
+    h.type_str(&n.to_string());
+    assert_eq!(h.s.preedit().text, "你」");
+    assert!(h.s.candidates().is_none());
+    // 換完還能接著打
+    h.type_str("ji3");
+    assert_eq!(h.s.preedit().text, "你」我");
+
+    // ，也是：列出 、 , ﹐…；Esc 取消不改
+    let mut h = Harness::new();
+    h.type_str("su3`,");
+    let r = h.press(Key::Down, Mods::NONE);
+    assert_eq!(r.candidates.unwrap().items[..2], ["，", "、"]);
+    h.press(Key::Esc, Mods::NONE);
+    assert_eq!(h.s.preedit().text, "你，");
+    // 中文字照常選字
+    let mut h = Harness::new();
+    h.type_str("su3");
+    let r = h.press(Key::Down, Mods::NONE);
+    assert!(r.candidates.unwrap().items.contains(&"你".to_string()));
+}

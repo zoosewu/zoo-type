@@ -138,11 +138,126 @@ pub fn symbol(c: u8, shift: bool, layer: bool, width: Width, style: SymbolStyle)
     })
 }
 
+/// 成對的括號與引號（開, 關）
+const PAIRS: [(char, char); 16] = [
+    ('「', '」'),
+    ('『', '』'),
+    ('（', '）'),
+    ('【', '】'),
+    ('〔', '〕'),
+    ('《', '》'),
+    ('〈', '〉'),
+    ('［', '］'),
+    ('｛', '｝'),
+    ('﹁', '﹂'),
+    ('﹃', '﹄'),
+    ('“', '”'),
+    ('‘', '’'),
+    ('(', ')'),
+    ('[', ']'),
+    ('{', '}'),
+];
+
+/// `text` 最後一個還沒關上的括號要用的關括號（半形的開括號也配全形的，` 打的一律全形）
+///
+/// 從後往前找：遇到關括號先記著，遇到對應的開括號就抵銷；第一個抵銷不掉的開括號就是答案。
+pub fn closing_bracket(text: &str) -> Option<char> {
+    let mut open_closers: Vec<char> = Vec::new();
+    for c in text.chars().rev() {
+        if PAIRS.iter().any(|&(_, close)| close == c) {
+            open_closers.push(c);
+        } else if let Some(&(_, close)) = PAIRS.iter().find(|&&(open, _)| open == c) {
+            match open_closers.iter().rposition(|&x| x == close) {
+                Some(i) => {
+                    open_closers.remove(i);
+                }
+                None => {
+                    return Some(match close {
+                        ')' => '）',
+                        ']' => '］',
+                        '}' => '｝',
+                        c => c,
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 相關的符號：組字區裡的符號按 ↓ 時列出的選項（同一類的全形、半形與變體）
+const RELATED: &[&[char]] = &[
+    &[
+        '「', '『', '（', '【', '〔', '《', '〈', '［', '｛', '﹁', '﹃', '“', '‘',
+    ],
+    &[
+        '」', '』', '）', '】', '〕', '》', '〉', '］', '｝', '﹂', '﹄', '”', '’',
+    ],
+    &['，', '、', ',', '﹐', '﹑'],
+    &['。', '．', '.', '‧', '…', '⋯'],
+    &['；', ';', '﹔'],
+    &['：', ':', '﹕'],
+    &['？', '?', '﹖'],
+    &['！', '!', '﹗'],
+    &['＇', '\'', '‘', '’', '′'],
+    &['＂', '"', '“', '”', '″'],
+    &['－', '-', '—', '–', '―', '～', '~'],
+    &['＿', '_', '﹏'],
+    &['／', '/', '÷', '＼', '\\'],
+    &['＝', '=', '≠', '≒', '≈', '≡'],
+    &['＋', '+', '±'],
+    &['＊', '*', '×', '※'],
+    &['＜', '<', '≦', '«', '‹'],
+    &['＞', '>', '≧', '»', '›'],
+    &['＠', '@'],
+    &['＃', '#'],
+    &['＄', '$', '￥', '€', '£', '¢'],
+    &['％', '%', '‰'],
+    &['＆', '&'],
+    &['︿', '^'],
+    &['｜', '|', '∣'],
+    &['｀', '`'],
+];
+
+/// `c` 的相關符號，`c` 排第一（打開選單直接 Enter 不會改掉原本的符號）；不在表裡回傳 None
+pub fn related(c: char) -> Option<Vec<char>> {
+    let group = RELATED.iter().find(|g| g.contains(&c))?;
+    Some(
+        std::iter::once(c)
+            .chain(group.iter().copied().filter(|&x| x != c))
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use SymbolStyle::*;
     use Width::*;
+
+    #[test]
+    fn closes_the_last_unclosed_bracket() {
+        assert_eq!(closing_bracket("他說「你好"), Some('」'));
+        assert_eq!(closing_bracket("「他說『你好"), Some('』'));
+        assert_eq!(
+            closing_bracket("「他說『你好』"),
+            Some('」'),
+            "內層關了，關外層"
+        );
+        assert_eq!(closing_bracket("（a）"), None, "都關了");
+        assert_eq!(closing_bracket("沒有括號"), None);
+        assert_eq!(closing_bracket("f(x"), Some('）'), "半形開括號配全形");
+        assert_eq!(closing_bracket("【（）"), Some('】'));
+    }
+
+    #[test]
+    fn related_symbols_start_with_the_symbol_itself() {
+        let r = related('］').unwrap();
+        assert_eq!(r[0], '］');
+        assert!(r.contains(&'」') && r.contains(&'）'));
+        assert_eq!(related('，').unwrap()[..2], ['，', '、']);
+        assert_eq!(related('中'), None);
+    }
 
     fn s(c: u8, shift: bool, width: Width, style: SymbolStyle) -> Option<char> {
         symbol(c, shift, false, width, style)
