@@ -39,6 +39,7 @@ pub const TERMINALS: &[&str] = &[
     "com.googlecode.iterm2",
     "dev.warp.Warp-Stable",
     "com.github.wez.wezterm",
+    "org.net9.Welly",
 ];
 
 pub fn is_terminal(app: &str) -> bool {

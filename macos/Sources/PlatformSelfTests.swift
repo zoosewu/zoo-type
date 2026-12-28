@@ -82,6 +82,20 @@ func compositionCaretSelfTest() throws {
             try check(target.width > 0 && target.minX <= caret.midX && caret.midX < target.maxX, "選字目標背景")
         } else { try check(view.compositionTarget == nil, "句尾沒有目標字") }
     }
+    // 選字目標用粗底線；Welly 不能有粗底線（系統會把游標換成目標的起點）
+    func thick(_ appID: String, _ target: NSRange) -> [NSRange] {
+        let value = InputController.markedString(CompositionDisplay(text: composed, cursor: 1, target: target), appID: appID)
+        var found: [NSRange] = []
+        value.enumerateAttribute(.underlineStyle, in: NSRange(location: 0, length: value.length)) { style, range, _ in
+            if style as? Int == NSUnderlineStyle.thick.rawValue { found.append(range) }
+        }
+        return found
+    }
+    let emoji = NSRange(location: 1, length: 2)
+    try check(thick("com.apple.TextEdit", emoji) == [emoji], "選字目標粗底線")
+    try check(thick("com.apple.TextEdit", NSRange()).isEmpty, "沒有目標時不加粗底線")
+    try check(thick("org.net9.Welly", emoji).isEmpty, "Welly 不送粗底線")
+    try check(InputController.isTerminal("org.net9.Welly"), "Welly 預設顯示組字提示列")
     for row in [0, 1] {
         let page = CandidateDisplay(items: ["氣", "汽"], labels: ["1", "2★"], highlight: row, page: 0, totalPages: 1)
         _ = view.update(page, theme: theme)

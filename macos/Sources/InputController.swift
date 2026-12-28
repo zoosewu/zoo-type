@@ -151,6 +151,23 @@ final class InputController: IMKInputController {
             result.composition.target != target || replacement.location != NSNotFound
     }
 
+    /// 用選取範圍的起點畫游標的 App：不標示選字目標，改看組字提示列（zct_host::TERMINALS）。
+    /// macOS 轉送組字時只留細／粗底線（背景色、底線顏色都會丟掉），而且有粗底線時會把選取範圍換成那一段，
+    /// Welly 因此把游標畫在目標字的前面
+    static let caretFromSelection: Set<String> = ["org.net9.welly"]
+
+    /// 組字區的樣式：整段細底線，選字目標粗底線
+    static func markedString(_ composition: CompositionDisplay, appID: String) -> NSAttributedString {
+        let value = NSMutableAttributedString(string: composition.text, attributes: [
+            .underlineStyle: NSUnderlineStyle.single.rawValue
+        ])
+        if composition.target.length > 0 && NSMaxRange(composition.target) <= value.length
+            && !caretFromSelection.contains(appID.lowercased()) {
+            value.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: composition.target)
+        }
+        return value
+    }
+
     // WezTerm consumes only the string. Send plain text with an end caret, and
     // invalidate an identical marked value before replaying it through IMK.
     static func writeMarkedText(_ result: EngineResult, appID: String, repeatText: Bool, replacement: NSRange,
@@ -163,12 +180,7 @@ final class InputController: IMKInputController {
             send(result.composition.text, NSRange(location: length, length: 0), replacement)
             return
         }
-        let value = NSMutableAttributedString(string: result.composition.text, attributes: [
-            .underlineStyle: NSUnderlineStyle.single.rawValue
-        ])
-        if result.composition.target.length > 0 && NSMaxRange(result.composition.target) <= length {
-            value.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: result.composition.target)
-        }
+        let value = markedString(result.composition, appID: appID)
         send(value, NSRange(location: min(result.composition.cursor, length), length: 0), replacement)
     }
 

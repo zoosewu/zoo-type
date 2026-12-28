@@ -34,6 +34,7 @@ sh scripts/install-macos.sh --dev
 - 大千注音、inline 組字、游標與選字範圍、Enter 送出、Esc 取消。
 - 候選窗沿用 Windows 共用的 theme：配色、字級、數字欄與整列選取框，支援直式、橫式、多欄與固頂標記。
 - 一般 App 使用 inline 組字；終端機或啟用組字提示列時才另外顯示，避免重複提示。
+- 選字目標以粗底線標示。macOS 轉送組字時會丟掉背景色與底線顏色，有粗底線時還會把選取範圍換成目標；用選取範圍畫游標的 App（Welly）因此不送粗底線（`InputController.caretFromSelection`），改用組字提示列標示。
 - 單按左右 Shift 切中英、全半形、繁簡、標點、數字鍵盤、Emoji 與核心詞庫學習。
 - Command / Option / Control 組合鍵放行；使用者明確綁定的快捷鍵由核心處理。
 - 切換 App / 輸入法時結束組字；輸出會套用繁簡設定。未完成的注音音節會取消。
