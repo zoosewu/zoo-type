@@ -740,21 +740,42 @@ pub unsafe extern "C" fn zct_update_cancel(runtime: *const ZctRuntime) {
     }
 }
 
-/// 「關於」頁的「作者的其他專案」（apex-code API，與 Windows 共用）：JSON 陣列
-/// `[{"name", "tagline", "url", "cover"}]`，`cover` 是下載到快取的圖檔路徑或 null。
-/// 會連網，請在背景執行緒呼叫；讀取失敗是 NULL（整個區塊不顯示）。用 `zct_string_free` 釋放
+/// 「關於」頁的「作者的其他專案」（apex-code API，與 Windows 共用）：上次的資料，JSON 陣列
+/// `[{"name", "tagline", "platforms", "url", "cover"}]`，`cover` 是快取裡的圖檔路徑或 null。
+/// 只讀本機、不連網；沒有快取是 NULL（整個區塊不顯示）。用 `zct_string_free` 釋放
 /// # Safety
 /// `runtime` is live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zct_other_projects(runtime: *const ZctRuntime) -> *mut c_char {
     let json = guard(|| {
         let runtime = unsafe { runtime.as_ref() }.ok_or("空 runtime")?;
-        let cache = runtime.host.data().local().join("cache").join("projects");
-        let projects = zct_host::projects::fetch(&cache)?;
-        let json = serde_json::to_string(&projects).map_err(|e| e.to_string())?;
-        Ok(Some(string(&json)))
+        let cache = zct_host::projects::cache_dir(&runtime.host.data());
+        zct_host::projects::cached(&cache)
+            .map(|projects| serde_json::to_string(&projects).map(|json| string(&json)))
+            .transpose()
+            .map_err(|e| e.to_string())
     });
     json.map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+/// 更新「作者的其他專案」的快取：`covers` 是 false 時更新清單（超過一天才下載），true 時下載還沒有的封面。
+/// 會連網，請在背景執行緒呼叫；回傳 true 時用 `zct_other_projects` 重讀，失敗或沒有變化是 false
+/// # Safety
+/// `runtime` is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zct_other_projects_refresh(
+    runtime: *const ZctRuntime,
+    covers: bool,
+) -> bool {
+    guard(|| {
+        let runtime = unsafe { runtime.as_ref() }.ok_or("空 runtime")?;
+        let cache = zct_host::projects::cache_dir(&runtime.host.data());
+        Ok(if covers {
+            zct_host::projects::refresh_covers(&cache)
+        } else {
+            zct_host::projects::refresh_list(&cache)
+        })
+    })
 }
 
 /// 「關於」頁的更新區塊（與 Windows 共用）：JSON

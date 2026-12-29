@@ -320,6 +320,10 @@ impl Updater {
                     };
                     if due {
                         let _ = me.check(false);
+                        // 順便更新「作者的其他專案」（自動檢查關著時不會走到這裡）
+                        if !host.read_only() {
+                            crate::projects::prefetch(&crate::projects::cache_dir(&host.data()));
+                        }
                     }
                     std::thread::sleep(TICK);
                 }

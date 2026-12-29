@@ -73,6 +73,7 @@ final class UpdateManager {
     private weak var runtime: EngineRuntime?
     private var timer: Timer?
     private let queue = DispatchQueue(label: "ZooType.updates", qos: .utility)
+    private var refreshingProjects = false
     func start(runtime: EngineRuntime) {
         self.runtime = runtime
         refresh()
@@ -122,17 +123,23 @@ final class UpdateManager {
         let progress = local == nil ? (json["progress"] as? NSNumber)?.intValue : nil
         return (text, detail, progress, buttons, json["release_page"] as? String ?? "")
     }
-    /// 作者的其他專案（apex-code API）；讀取失敗是空陣列（整個區塊不顯示）
-    func otherProjects(_ done: @escaping ([[String: Any]]) -> Void) {
-        guard let runtime else { done([]); return }
+    /// 作者的其他專案（apex-code API）：上次的資料，不連網；沒有快取是空陣列（整個區塊不顯示）
+    func otherProjects() -> [[String: Any]] {
+        guard let runtime, let raw = zct_other_projects(runtime.handle) else { return [] }
+        defer { zct_string_free(raw) }
+        return (try? JSONSerialization.jsonObject(with: Data(String(cString: raw).utf8))) as? [[String: Any]] ?? []
+    }
+    /// 在背景更新作者的其他專案（超過一天才下載）；有新資料時在主執行緒呼叫 `changed`：清單先、封面後。失敗時不呼叫
+    func refreshOtherProjects(_ changed: @escaping () -> Void) {
+        guard let runtime, !refreshingProjects else { return }
+        refreshingProjects = true
         let handle = runtime.handle
-        queue.async {
-            var list: [[String: Any]] = []
-            if let raw = zct_other_projects(handle) {
-                list = (try? JSONSerialization.jsonObject(with: Data(String(cString: raw).utf8))) as? [[String: Any]] ?? []
-                zct_string_free(raw)
+        // 不用 queue：下載更新檔時會占住它
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            for covers in [false, true] where zct_other_projects_refresh(handle, covers) {
+                DispatchQueue.main.async(execute: changed)
             }
-            DispatchQueue.main.async { done(list) }
+            DispatchQueue.main.async { self?.refreshingProjects = false }
         }
     }
     func install() {

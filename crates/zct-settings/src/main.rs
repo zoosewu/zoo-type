@@ -1338,36 +1338,47 @@ fn open_url(url: &str) {
     }
 }
 
-/// 作者的其他專案：在背景讀 apex-code 的 API，讀取失敗就不顯示這個區塊
+/// 作者的其他專案：馬上顯示上次的資料，再於背景更新；沒有資料就不顯示這個區塊
 fn show_other_projects(ui: &SettingsWindow, data: &DataRoot) {
+    use zct_host::projects;
+    let cache = projects::cache_dir(data);
+    set_other_projects(ui, projects::cached(&cache));
     let ui_weak = ui.as_weak();
-    let cache = data.local().join("cache").join("projects");
     std::thread::spawn(move || {
-        let Ok(projects) = zct_host::projects::fetch(&cache) else {
-            return;
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            let items: Vec<OtherProject> = projects
-                .into_iter()
-                .map(|p| {
-                    let cover = p
-                        .cover
-                        .as_deref()
-                        .and_then(|c| slint::Image::load_from_path(c).ok());
-                    OtherProject {
-                        name: p.name.into(),
-                        tagline: p.tagline.into(),
-                        platforms: p.platforms.into(),
-                        url: p.url.into(),
-                        has_cover: cover.is_some(),
-                        cover: cover.unwrap_or_default(),
+        // 清單先換上，封面下載好再補
+        for refresh in [projects::refresh_list, projects::refresh_covers] {
+            if refresh(&cache) {
+                let (ui_weak, list) = (ui_weak.clone(), projects::cached(&cache));
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        set_other_projects(&ui, list);
                     }
-                })
-                .collect();
-            ui.set_other_projects(ModelRc::new(VecModel::from(items)));
-        });
+                });
+            }
+        }
     });
+}
+
+fn set_other_projects(ui: &SettingsWindow, projects: Option<Vec<zct_host::projects::Project>>) {
+    let items: Vec<OtherProject> = projects
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| {
+            let cover = p
+                .cover
+                .as_deref()
+                .and_then(|c| slint::Image::load_from_path(c).ok());
+            OtherProject {
+                name: p.name.into(),
+                tagline: p.tagline.into(),
+                platforms: p.platforms.into(),
+                url: p.url.into(),
+                has_cover: cover.is_some(),
+                cover: cover.unwrap_or_default(),
+            }
+        })
+        .collect();
+    ui.set_other_projects(ModelRc::new(VecModel::from(items)));
 }
 
 /// 首選正確率：沒有修正的字數比例

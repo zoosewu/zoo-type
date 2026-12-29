@@ -34,7 +34,6 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
     private weak var checkUpdateButton: NSButton?
     private var updateButtonIDs: [String] = []
     private var releasePage = ""
-    private var otherProjects: [[String: Any]]?
     private weak var syncStatusLabel: NSTextField?
     private var backupPicker: NSPopUpButton?
 
@@ -460,31 +459,28 @@ final class SettingsWindowController: NSWindowController, NSSearchFieldDelegate,
             links.addArrangedSubview(link(title, url))
         }
         body.addArrangedSubview(links)
-        if let projects = otherProjects {
-            // 分隔線下方，兩欄卡片，點整張卡片開啟 repo
-            if !projects.isEmpty {
-                let line = NSBox(); line.boxType = .separator
-                body.addArrangedSubview(line)
-                line.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -48).isActive = true
-                // 標題旁邊放「查看全部」（apex-code 的作品集頁面，API.md 的要求）
-                let title = NSTextField(labelWithString: "作者的其他專案"); title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-                let gap = NSView(); gap.setContentHuggingPriority(.defaultLow, for: .horizontal)
-                let heading = NSStackView(views: [title, gap, link("查看全部", "https://zoosewu.github.io/apex-code/")])
-                heading.alignment = .centerY
-                body.addArrangedSubview(heading)
-                heading.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -48).isActive = true
-                let grid = NSGridView(numberOfColumns: 2, rows: 0); grid.columnSpacing = 16; grid.rowSpacing = 12
-                for start in stride(from: 0, to: projects.count, by: 2) {
-                    grid.addRow(with: projects[start..<min(start + 2, projects.count)].map { projectCard($0) })
-                }
-                body.addArrangedSubview(grid)
+        // 先顯示上次的資料，背景有新的再重畫；分隔線下方，兩欄卡片，點整張卡片開啟 repo
+        let projects = updates.otherProjects()
+        if !projects.isEmpty {
+            let line = NSBox(); line.boxType = .separator
+            body.addArrangedSubview(line)
+            line.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -48).isActive = true
+            // 標題旁邊放「查看全部」（apex-code 的作品集頁面，API.md 的要求）
+            let title = NSTextField(labelWithString: "作者的其他專案"); title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+            let gap = NSView(); gap.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            let heading = NSStackView(views: [title, gap, link("查看全部", "https://zoosewu.github.io/apex-code/")])
+            heading.alignment = .centerY
+            body.addArrangedSubview(heading)
+            heading.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -48).isActive = true
+            let grid = NSGridView(numberOfColumns: 2, rows: 0); grid.columnSpacing = 16; grid.rowSpacing = 12
+            for start in stride(from: 0, to: projects.count, by: 2) {
+                grid.addRow(with: projects[start..<min(start + 2, projects.count)].map { projectCard($0) })
             }
-        } else {
-            updates.otherProjects { [weak self] list in
-                guard let self else { return }
-                self.otherProjects = list
-                if !list.isEmpty, self.model.pages[self.page]["id"] as? String == "about" { self.showPage() }
-            }
+            body.addArrangedSubview(grid)
+        }
+        updates.refreshOtherProjects { [weak self] in
+            guard let self, self.model.pages[self.page]["id"] as? String == "about" else { return }
+            self.collect(); self.showPage()
         }
         body.addArrangedSubview(button("編輯設定檔…", #selector(editFile(_:))))
     }
