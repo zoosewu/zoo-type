@@ -3188,3 +3188,74 @@ fn down_on_a_symbol_lists_related_symbols() {
     let r = h.press(Key::Down, Mods::NONE);
     assert!(r.candidates.unwrap().items.contains(&"你".to_string()));
 }
+
+/// 依美式鍵盤打出這串字：大寫字母與上排符號用 Shift
+fn type_text(h: &mut Harness, text: &str) {
+    for c in text.chars() {
+        let (key, shift) = match c {
+            '_' => ('-', true),
+            '(' => ('9', true),
+            ':' => (';', true),
+            '@' => ('2', true),
+            c => (c.to_ascii_lowercase(), c.is_ascii_uppercase()),
+        };
+        let key = if key == ' ' {
+            Key::Space
+        } else {
+            Key::Char(key as u8)
+        };
+        h.press(key, if shift { Mods::shift() } else { Mods::NONE });
+    }
+}
+
+/// 英文優先：音節打到一半（my = ㄗㄩ）接符號或 Shift + 字母，按鍵就是英文，不會消失
+#[test]
+fn english_first_symbol_or_capital_turns_the_syllable_into_english() {
+    for half_width in [false, true] {
+        for text in [
+            "my_", "my_name", "my(", "my:", "my@", "my=", "my[", "my'", "my\\", "su_", "myName",
+            "My_", "MyName", "Hello", "love_",
+        ] {
+            let mut h = english_first();
+            if half_width {
+                half(&mut h);
+            }
+            type_text(&mut h, text);
+            // 句首用 Shift 打的字母直接送出，其餘留在組字區
+            assert_eq!(h.text(), text, "half={half_width}");
+            let sent = if text.starts_with(char::is_uppercase) {
+                &text[..1]
+            } else {
+                ""
+            };
+            assert_eq!(h.committed, sent, "{text}");
+        }
+    }
+    // 前面的中文留著；空白結束單字，之後回到注音
+    let mut h = english_first();
+    type_text(&mut h, "su3my_ MyName su3");
+    assert_eq!(h.s.preedit().text, "你my_ MyName 你");
+    // 數字鍵盤也一樣
+    let mut h = english_first();
+    type_text(&mut h, "my");
+    h.press(Key::Numpad(b'1'), Mods::NONE);
+    assert_eq!(h.s.preedit().text, "my1");
+}
+
+/// 中文優先：音節打到一半按符號只提示，注音留著接著打
+#[test]
+fn chinese_first_symbol_does_not_drop_the_syllable() {
+    let mut h = Harness::new();
+    h.type_str("su3cl");
+    for (key, mods) in [
+        (Key::Char(b'-'), Mods::shift()),
+        (Key::Char(b'['), Mods::NONE),
+        (Key::Numpad(b'1'), Mods::NONE),
+    ] {
+        let r = h.press(key, mods);
+        assert!(r.eaten && r.bell && r.commit.is_none(), "{key:?}");
+        assert_eq!(h.s.preedit().text, "你ㄏㄠ", "{key:?}");
+    }
+    h.type_str("3");
+    assert_eq!(h.s.preedit().text, "你好");
+}

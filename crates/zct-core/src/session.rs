@@ -886,6 +886,17 @@ impl Session {
             && !crate::mixed::fits_one_syllable(&format!("{}{}", self.raw, c as char))
     }
 
+    /// 音節打到一半時，這個鍵不是注音：符號（含數字鍵盤），英文優先還有 Shift + 字母
+    fn interrupts_syllable(&self, ev: &KeyEvent) -> bool {
+        self.editor.entering_syllable()
+            && !self.editor.is_selecting()
+            && (self.direct_text(ev).is_some()
+                || self.mixed.english == EnglishWords::EnglishFirst
+                    && ev.mods.shift
+                    && !ev.mods.has_command_modifier()
+                    && matches!(ev.key, Key::Char(c) if c.is_ascii_alphabetic()))
+    }
+
     /// 英文優先：把這個音節的按鍵換成英文字母放進組字區，接著打的鍵都是字元本身
     fn start_english_word(&mut self, keys: &str, ended: bool) {
         self.editor.cancel_entering_syllable();
@@ -1883,12 +1894,22 @@ impl Session {
             {
                 // 組字中的數字鍵盤：放進組字區（「第 6 章」整句一起選字、送出）
                 self.insert_latin(&(c as char).to_string());
+            } else if self.interrupts_syllable(ev) {
+                // 英文優先：音節的按鍵就是英文，這個鍵接在後面（my_name、myName）。
+                // 中文優先，或右 Alt 的中文符號：提示，不打斷注音
+                if self.mixed.english == EnglishWords::EnglishFirst
+                    && !ev.mods.has_command_modifier()
+                    && !self.raw.is_empty()
+                {
+                    let keys = std::mem::take(&mut self.raw);
+                    self.start_english_word(&keys, false);
+                    self.english_word_key(ev);
+                } else {
+                    r.bell = true;
+                }
             } else if let Some(text) = self.direct_text(ev) {
                 let ascii = text.bytes().all(|b| b.is_ascii_punctuation());
-                if (!ascii || !self.editor.is_empty())
-                    && !self.editor.entering_syllable()
-                    && !self.editor.is_selecting()
-                {
+                if (!ascii || !self.editor.is_empty()) && !self.editor.is_selecting() {
                     // 符號放進組字區：全形符號一律放（和 chewing 的中文標點一致），半形符號只在組字中放
                     self.insert_latin(&text);
                 } else {
