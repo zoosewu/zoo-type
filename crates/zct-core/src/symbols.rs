@@ -188,11 +188,9 @@ pub fn closing_bracket(text: &str) -> Option<char> {
 
 /// 相關的符號：組字區裡的符號按 ↓ 時列出的選項（同一類的全形、半形與變體）
 ///
-/// 箭頭放在形狀相同的符號那裡（／ 是 ↗ ↙），｜ 列出全部方向
+/// 箭頭放在形狀相同的符號那裡（／ 是 ↗ ↙，｜ 是 ↑ ↓ ↕）
 const RELATED: &[&[char]] = &[
-    &[
-        '｜', '|', '∣', '↑', '↓', '↕', '←', '→', '↔', '↗', '↙', '↖', '↘',
-    ],
+    &['｜', '|', '∣', '↑', '↓', '↕'],
     &[
         '「', '『', '（', '【', '〔', '《', '〈', '［', '｛', '﹁', '﹃', '“', '‘',
     ],
@@ -309,15 +307,9 @@ mod tests {
     }
 
     #[test]
-    fn vertical_bar_lists_every_arrow() {
-        let r = related('｜').unwrap();
-        assert!("↑↓←→↖↗↙↘↕↔".chars().all(|c| r.contains(&c)), "{r:?}");
-        assert_eq!(related('↑').unwrap()[..2], ['↑', '｜']);
-    }
-
-    #[test]
     fn arrows_are_listed_with_the_symbol_of_the_same_direction() {
         for (symbols, arrows) in [
+            ("｜|", "↑↓↕"),
             ("／/", "↗↙"),
             ("＼\\", "↖↘"),
             ("－-", "←→↔"),

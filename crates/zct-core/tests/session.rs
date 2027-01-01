@@ -1829,14 +1829,8 @@ fn left_right_expand_candidates_into_columns_and_keep_row() {
 fn symbol_menu_expands_into_columns_and_can_be_clicked() {
     let open = || {
         let mut h = Harness::new();
-        h.press(
-            Key::Char(b'\\'),
-            Mods {
-                shift: true,
-                ..Mods::NONE
-            },
-        );
-        assert_eq!(h.s.preedit().text, "｜");
+        h.press(Key::Char(b'['), Mods::NONE);
+        assert_eq!(h.s.preedit().text, "［");
         let first = h.press(Key::Down, Mods::NONE).candidates.unwrap();
         assert!(first.columns.is_empty(), "還沒按 ← → 時不展開");
         assert!(first.total_pages > 1);
