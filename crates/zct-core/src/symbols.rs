@@ -102,7 +102,7 @@ fn chinese_half(c: u8) -> char {
     }
 }
 
-/// 中文模式下這個鍵要輸出的符號；`None` 代表不是符號鍵（注音、字母、`），交給 chewing
+/// 中文模式下這個鍵要輸出的符號；`None` 代表不是符號鍵（注音、字母），交給 chewing
 ///
 /// `c` 是沒按 Shift 時的按鍵字元；`layer`：經過 `` ` `` 或右 Alt（照鍵帽輸出）。
 pub fn symbol(c: u8, shift: bool, layer: bool, width: Width, style: SymbolStyle) -> Option<char> {
@@ -125,8 +125,8 @@ pub fn symbol(c: u8, shift: bool, layer: bool, width: Width, style: SymbolStyle)
         }
         shifted(c)
     } else {
-        // 沒按 Shift：只有不是注音、也不是符號選單的鍵
-        if !matches!(c, b'[' | b']' | b'\\' | b'\'' | b'=') {
+        // 沒按 Shift：只有不是注音的鍵（` 當前綴時不會走到這裡）
+        if !matches!(c, b'[' | b']' | b'\\' | b'\'' | b'=' | b'`') {
             return None;
         }
         c
@@ -237,6 +237,35 @@ pub fn related(c: char) -> Option<Vec<char>> {
     (out.len() > 1).then_some(out)
 }
 
+/// `text` 的其他寫法：單一符號是同一類的符號與全形／半形，英文是大小寫與全形
+pub fn variants(text: &str) -> Vec<String> {
+    let half = |c: char| match c as u32 {
+        u @ 0xFF01..=0xFF5E => char::from_u32(u - 0xFEE0).unwrap_or(c),
+        _ => c,
+    };
+    let other_width = |text: &str| -> String {
+        if text.chars().all(|c| c.is_ascii_graphic()) {
+            text.bytes().map(fullwidth).collect()
+        } else {
+            text.chars().map(half).collect()
+        }
+    };
+    let mut out = Vec::new();
+    let mut chars = text.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        out.extend(related(c).unwrap_or_default().into_iter().map(String::from));
+    }
+    if text.chars().any(|c| c.is_ascii_alphabetic()) {
+        let lower = text.to_ascii_lowercase();
+        let mut title = lower.clone();
+        title[..1].make_ascii_uppercase();
+        out.extend([lower, title, text.to_ascii_uppercase()]);
+    }
+    out.push(other_width(text));
+    out.retain(|t| t != text);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,8 +353,8 @@ mod tests {
     }
 
     #[test]
-    fn bopomofo_letters_and_menu_go_to_chewing() {
-        for c in *b",./;-1a`" {
+    fn bopomofo_letters_go_to_chewing() {
+        for c in *b",./;-1a" {
             assert_eq!(s(c, false, Full, Keyboard), None, "{}", c as char);
         }
         assert_eq!(s(b'a', true, Full, Keyboard), None, "Shift + 字母是英文");

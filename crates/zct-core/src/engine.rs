@@ -365,6 +365,16 @@ impl Engine {
         })
     }
 
+    /// 這個讀音（含聲調）最常用的字；詞庫統計還在背景載入時是 `None`
+    pub(crate) fn char_for_reading(&self, reading: &str) -> Option<char> {
+        self.chars_for_syllable(reading, usize::MAX)
+            .into_iter()
+            .map(|c| (self.char_usage(c, reading), c))
+            .filter(|&(n, _)| n > 0)
+            .max_by_key(|&(n, _)| n)
+            .map(|(_, c)| c)
+    }
+
     pub fn char_usage(&self, c: char, reading: &str) -> u64 {
         self.usage().char_usage(c, reading)
     }

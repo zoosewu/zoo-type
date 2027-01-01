@@ -66,6 +66,20 @@ pub fn fits_one_syllable(keys: &str) -> bool {
     !seen.is_empty()
 }
 
+/// 這串按鍵剛好是「一個」音節（聲調在最後，可以沒有）時的注音，照聲母、介音、韻母排好
+pub fn one_syllable(keys: &str) -> Option<String> {
+    let sounds = keys
+        .strip_suffix(|c: char| is_tone(c as u8))
+        .unwrap_or(keys);
+    if !fits_one_syllable(sounds) {
+        return None;
+    }
+    let mut sorted: Vec<u8> = keys.bytes().collect();
+    sorted.sort_by_key(|&b| kind(b));
+    let sorted: String = sorted.into_iter().map(char::from).collect();
+    crate::readings::symbols_of_keys(&sorted)
+}
+
 /// 常見的兩個字母英文單字；其他兩字母組合在單字表中多半是罕用字，不拿來自動判斷
 const COMMON_2: &[&str] = &[
     "am", "an", "as", "at", "be", "by", "do", "go", "he", "hi", "if", "in", "is", "it", "me", "my",
@@ -311,6 +325,16 @@ mod tests {
         assert!(!fits_one_syllable("u3")); // 聲調不算
         assert!(!fits_one_syllable(""));
         assert!(!is_syllable(""));
+    }
+
+    #[test]
+    fn keys_of_one_syllable() {
+        assert_eq!(one_syllable("su3").as_deref(), Some("ㄋㄧˇ"));
+        assert_eq!(one_syllable("us3").as_deref(), Some("ㄋㄧˇ"), "不照順序");
+        assert_eq!(one_syllable("5").as_deref(), Some("ㄓ"));
+        for keys in ["su3cl3", "hello", "3", "33", "a_", ""] {
+            assert_eq!(one_syllable(keys), None, "{keys}");
+        }
     }
 
     #[test]

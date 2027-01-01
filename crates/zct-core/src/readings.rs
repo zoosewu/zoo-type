@@ -176,15 +176,26 @@ fn key_of(b: char) -> Option<char> {
     KEYS.iter().find(|(z, _)| *z == b).map(|(_, k)| *k)
 }
 
-/// 大千按鍵 → 注音（含聲調）
-pub(crate) fn symbol_of_key(k: char) -> Option<char> {
-    Some(match k {
-        '3' => 'ˇ',
-        '4' => 'ˋ',
-        '6' => 'ˊ',
-        '7' => '˙',
-        _ => return KEYS.iter().find(|(_, key)| *key == k).map(|(z, _)| *z),
-    })
+const TONES: &[(char, char)] = &[('ˇ', '3'), ('ˋ', '4'), ('ˊ', '6'), ('˙', '7')];
+
+/// 注音（含聲調）→ 大千按鍵
+pub(crate) fn key_of_symbol(b: char) -> Option<char> {
+    let tone = TONES.iter().find(|(z, _)| *z == b).map(|(_, k)| *k);
+    tone.or_else(|| key_of(b))
+}
+
+/// 一串大千按鍵照順序換成注音（含聲調）；有不是注音的鍵就是 `None`
+pub(crate) fn symbols_of_keys(keys: &str) -> Option<String> {
+    let symbol = |k: char| {
+        let k = k.to_ascii_lowercase();
+        KEYS.iter()
+            .chain(TONES)
+            .find(|(_, key)| *key == k)
+            .map(|(z, _)| *z)
+    };
+    (!keys.is_empty())
+        .then(|| keys.chars().map(symbol).collect())
+        .flatten()
 }
 
 /// 一個音節的大千按鍵；一聲用空白，聲調符號不論寫在哪裡都放最後

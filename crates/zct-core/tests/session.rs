@@ -1518,15 +1518,16 @@ fn b_english_option_keeps_previous_chinese() {
 }
 
 #[test]
-fn b_failed_syllable_does_not_leave_english_option() {
-    // go = ㄕㄟ 沒有一聲，不會組成字；之後開「我」的候選窗不能出現 go，選了會把「我」刪掉
+fn b_failed_syllable_option_keeps_the_previous_char() {
+    // go = ㄕㄟ 沒有一聲，不會組成字；選 go 只換掉 ㄕㄟ，不能刪掉前面的「我」
     let mut h = Harness::with_config(no_auto_space());
     h.type_str("ji3go");
     assert!(h.press(Key::Space, Mods::NONE).bell, "組不成字要提示");
     assert_eq!(h.s.preedit().text, "我ㄕㄟ");
-    if let Some(page) = h.press(Key::Down, Mods::NONE).candidates {
-        assert!(!page.items.contains(&"go".to_string()), "{:?}", page.items);
-    }
+    let items = down(&mut h);
+    let n = items.iter().position(|w| w == "go").unwrap() + 1;
+    h.type_str(&n.to_string());
+    assert_eq!(h.s.preedit().text, "我go");
 }
 
 #[test]
@@ -3404,4 +3405,110 @@ fn english_first_up_cycles_too() {
     assert!(h.s.candidates().is_none());
     h.type_str("^ ");
     assert_eq!(h.text(), "zo ");
+}
+
+fn down(h: &mut Harness) -> Vec<String> {
+    let page = h.press(Key::Down, Mods::NONE).candidates;
+    page.map_or_else(Vec::new, |p| p.items)
+}
+
+/// ↓ 打開又取消（沒有改變）：接著按 ↑ 還是同一段
+#[test]
+fn up_goes_on_after_down_without_changes() {
+    for close in [Key::Esc, Key::Enter] {
+        let mut h = Harness::new();
+        h.type_str("zo ^");
+        for want in ["ㄈㄟ", "非", "zo", "ㄈㄟ"] {
+            assert!(!down(&mut h).is_empty(), "{want}");
+            h.press(close, Mods::NONE);
+            assert!(h.s.candidates().is_none());
+            h.type_str("^");
+            assert_eq!(h.text(), want, "{close:?}");
+        }
+    }
+    // 照打的順序也還記得
+    let mut h = Harness::new();
+    h.type_str("us3");
+    down(&mut h);
+    h.press(Key::Esc, Mods::NONE);
+    h.type_str("^");
+    assert_eq!(h.text(), "us3");
+}
+
+/// ↓ 在按鍵、注音、符號、英文上：列出可以換成的樣子，選了就換
+#[test]
+fn down_offers_other_forms_of_any_text() {
+    let mut h = Harness::new();
+    h.s.engine().char_usage('一', "ㄧ"); // 等詞庫統計載入
+    h.type_str("5 ^");
+    assert_eq!(down(&mut h), ["5", "ㄓ", "之", "５"]);
+    h.type_str("2");
+    assert_eq!(h.text(), "ㄓ");
+    assert_eq!(down(&mut h)[..3], ["ㄓ", "之", "5"], "接著換");
+    h.type_str("2");
+    assert_eq!(h.text(), "之");
+    assert!(down(&mut h).contains(&"隻".to_string()), "中文字照常選字");
+
+    // 不是用 ↑ 換來的也一樣：（按鍵, 開頭的選項）
+    let cases: [(&str, &[&str]); 5] = [
+        ("su3`5", &["５", "5"]),
+        ("su3`=", &["＝", "="]),
+        ("su3zo^^", &["ㄈㄟ", "zo"]),
+        ("su3zo", &["zo", "ㄈㄟ"]), // 還沒打完
+        ("hello ", &[]),            // 空白
+    ];
+    for (keys, want) in cases {
+        let mut h = Harness::new();
+        h.type_str(keys);
+        let items = down(&mut h);
+        for w in want {
+            assert!(items.contains(&w.to_string()), "{keys}: {items:?}");
+        }
+        assert_eq!(items.is_empty(), want.is_empty(), "{keys}: {items:?}");
+    }
+    // 英文單字整個換
+    let mut h = english_first();
+    h.type_str("su3 love ");
+    h.press(Key::Left, Mods::NONE);
+    h.press(Key::Left, Mods::NONE);
+    assert_eq!(down(&mut h), ["love", "Love", "LOVE", "ｌｏｖｅ"]);
+    h.type_str("3");
+    assert_eq!(h.text(), "你 LOVE ");
+    // 數字鍵盤的數字
+    let mut h = Harness::new();
+    h.type_str("su3");
+    h.press(Key::Numpad(b'5'), Mods::NONE);
+    assert_eq!(down(&mut h)[..2], ["5", "ㄓ"]);
+}
+
+/// 每一個鍵（加 Shift、右 Alt）打出來的東西按 ↓ 都有選項，而且不是 chewing 的符號分類選單
+#[test]
+fn down_never_opens_the_symbol_category_menu() {
+    use zct_core::symbols::PrimarySymbols;
+    for primary in [PrimarySymbols::Both, PrimarySymbols::RightAlt] {
+        let mut c = Config::default();
+        c.punctuation.primary = primary;
+        let mut h = Harness::with_config(c);
+        for key in *b"abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./" {
+            for (shift, alt) in [(false, false), (true, false), (false, true), (true, true)] {
+                h.s.reset();
+                h.type_str("su3");
+                let mods = Mods {
+                    shift,
+                    alt,
+                    right_alt: alt,
+                    ..Mods::NONE
+                };
+                h.press(Key::Char(key), mods);
+                let what = format!("{} shift={shift} alt={alt}", key as char);
+                let text = h.s.preedit().text;
+                let items = down(&mut h);
+                assert!(!items.iter().any(|i| i == "常用符號"), "{what}: {items:?}");
+                assert!(
+                    text.is_empty() || !items.is_empty(),
+                    "{what}：{text} 沒有選項"
+                );
+            }
+        }
+    }
 }

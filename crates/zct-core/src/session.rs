@@ -351,8 +351,10 @@ pub struct Session {
     caps_lock: bool,
     /// 英文優先：組不成注音而轉成英文的單字還在打（按鍵都是字元本身，空白結束）
     english_word: bool,
-    /// 剛按 ↑ 換了輸出：再按 ↑ 換下一種（按了別的鍵就結束）
-    output_cycle: Option<OutputCycle>,
+    /// 剛用 ↑ ↓ 換了輸出的那一段：內容沒變就能接著換
+    chosen: Option<OutputChoice>,
+    /// ↓ 在文字上開的選單
+    output_menu: Option<OutputMenu>,
     /// 剛完成的音節照打的順序的按鍵（按了別的鍵就忘記）
     last_keys: Option<String>,
     /// B：剛完成的音節按鍵也是英文單字 → 候選窗附上的英文
@@ -384,8 +386,6 @@ pub struct Session {
     /// 這個輸入 context 最近送出的文字（最多 [`RECENT_MAX`] 字；焦點離開或 App 中止組字時清掉）：
     /// ` ] 找還沒關上的括號用
     recent: String,
-    /// 組字區裡的符號按 ↓：相關符號的選單（第幾個字, 選單）
-    symbol_pick: Option<(usize, ListPick)>,
 }
 
 /// ` ] 往前找括號時，最多記住最近送出的幾個字
@@ -435,7 +435,8 @@ impl Session {
             raw_english_ok: false,
             caps_lock: false,
             english_word: false,
-            output_cycle: None,
+            chosen: None,
+            output_menu: None,
             last_keys: None,
             english_alt: None,
             last_char: None,
@@ -453,7 +454,6 @@ impl Session {
             menu: None,
             symbol_prefix: false,
             recent: String::new(),
-            symbol_pick: None,
         })
     }
 
@@ -603,7 +603,7 @@ impl Session {
             || self.editor.is_selecting()
             || self.emoji.is_some()
             || self.reading.is_some()
-            || self.symbol_pick.is_some()
+            || self.output_menu.is_some()
     }
 
     fn chinese_hotkey(&self, ev: &KeyEvent) -> bool {
@@ -733,7 +733,7 @@ impl Session {
             return true;
         }
         // Emoji、重新選字的讀音、相關符號選擇中：除了組合鍵，按鍵都由選單處理
-        if self.emoji.is_some() || self.reading.is_some() || self.symbol_pick.is_some() {
+        if self.emoji.is_some() || self.reading.is_some() || self.output_menu.is_some() {
             return !ev.mods.has_command_modifier();
         }
         if self.hotkeys.game_mode.matches(ev)
@@ -905,23 +905,98 @@ impl Session {
 
     /// ↑：剛打的字（或 ↓ 會選的字）在「字 → 按鍵 → 注音」之間換，例如 隻 → `5` → ㄓ → 隻。
     /// 正在打的音節、英文優先轉出的單字也可以；沒有可以換的回傳 false
-    fn cycle_output(&mut self, cycle: Option<OutputCycle>, last_keys: Option<String>) -> bool {
-        let Some(mut c) = cycle.or_else(|| self.output_target(last_keys)) else {
+    fn cycle_output(&mut self) -> bool {
+        if self.mode != InputMode::Chinese {
+            return false;
+        }
+        let Some(c) = self.output_choice().filter(|c| c.cycle > 1) else {
             return false;
         };
+        let next = if c.now + 1 < c.cycle { c.now + 1 } else { 0 };
+        self.apply_output(c, next);
+        true
+    }
+
+    /// ↓ 在不是中文字的地方（按鍵、注音、符號、英文）與還在打的音節：列出可以換成的樣子，
+    /// 現在的排第一（直接 Enter 不會改掉）；中文字與沒有選項的回傳 false
+    fn open_output_menu(&mut self) -> bool {
+        let Some(mut c) = self.output_choice() else {
+            return false;
+        };
+        if matches!(c.forms[c.now], OutputForm::Char { .. }) {
+            return false;
+        }
+        if c.forms.len() == c.cycle {
+            for text in crate::symbols::variants(&c.shown) {
+                c.forms.push(OutputForm::Text(text));
+            }
+        }
+        let mut items: Vec<String> = Vec::new();
+        let mut forms = Vec::new();
+        // 現在的、↑ 接下來會換的、其他寫法
+        let order = std::iter::once(c.now)
+            .chain(c.now + 1..c.cycle)
+            .chain(0..c.now.min(c.cycle))
+            .chain(c.cycle..c.forms.len());
+        for i in order {
+            let label = match &c.forms[i] {
+                OutputForm::Text(text) => text.clone(),
+                OutputForm::Char { word, .. } => word.to_string(),
+                OutputForm::Pending(_) => continue,
+            };
+            if !items.contains(&label) {
+                items.push(label);
+                forms.push(i);
+            }
+        }
+        if items.len() < 2 {
+            return false;
+        }
+        self.output_menu = Some(OutputMenu {
+            choice: c,
+            forms,
+            list: ListPick::new(items),
+        });
+        true
+    }
+
+    /// 剛用 ↑ ↓ 換過、之後沒有改變的那一段，不然就是現在的目標
+    fn output_choice(&self) -> Option<OutputChoice> {
+        self.chosen
+            .clone()
+            .filter(|c| self.still_shows(c))
+            .or_else(|| self.output_target())
+    }
+
+    /// 組字區和剛換好時一樣（開過選單又取消也算）
+    fn still_shows(&self, c: &OutputChoice) -> bool {
+        let pending = match &c.forms[c.now] {
+            OutputForm::Pending(keys) => Some(keys),
+            _ => None,
+        };
+        self.editor.entering_syllable() == pending.is_some()
+            && pending.is_none_or(|keys| *keys == self.raw)
+            && self.editor.cursor() == c.cursor()
+            && self.editor.display() == format!("{}{}{}", c.before, c.shown, c.after)
+    }
+
+    /// 換成第 i 種輸出
+    fn apply_output(&mut self, mut c: OutputChoice, i: usize) {
+        if i == c.now {
+            self.chosen = Some(c);
+            return;
+        }
+        self.end_latin_word();
         if self.editor.entering_syllable() {
             self.clear_syllable();
         } else {
-            self.move_cursor_to(c.at + c.len);
-            self.delete_before_cursor(c.len);
+            self.move_cursor_to(c.at + c.shown.chars().count());
+            self.delete_before_cursor(c.shown.chars().count());
         }
-        c.now = (c.now + 1) % c.forms.len();
-        let form = c.forms[c.now].clone();
-        self.english_word = false;
-        let shown = match &form {
-            OutputForm::Text(text) | OutputForm::Word(text) => {
+        c.now = i;
+        c.shown = match &c.forms[i] {
+            OutputForm::Text(text) => {
                 self.insert_latin(text);
-                self.english_word = matches!(form, OutputForm::Word(_));
                 text.clone()
             }
             OutputForm::Char { keys, word } => {
@@ -932,31 +1007,29 @@ impl Session {
             }
             OutputForm::Pending(_) => String::new(),
         };
-        c.len = shown.chars().count();
         // 前後的字、自己選過的字維持原樣
-        let want: Vec<char> = (c.before.chars())
-            .chain(shown.chars())
-            .chain(c.after.chars())
+        let want: Vec<char> = format!("{}{}{}", c.before, c.shown, c.after)
+            .chars()
             .collect();
         self.restore_choices(&want);
-        self.move_cursor_to(if c.cursor_after { c.at + c.len } else { c.at });
-        if let OutputForm::Pending(keys) = form {
+        self.move_cursor_to(c.cursor());
+        if let OutputForm::Pending(keys) = &c.forms[i] {
             for b in keys.bytes() {
                 self.chewing_key(Key::Char(b));
             }
-            self.raw = keys;
+            self.raw = keys.clone();
         }
-        self.output_cycle = Some(c);
-        true
+        // 英文單字換回英文：接著打
+        self.english_word = c.english_word && c.shown.is_ascii();
+        self.chosen = Some(c);
     }
 
-    /// ↑ 要換的是哪一段、有哪幾種輸出（第一個是現在的樣子）
-    fn output_target(&self, last_keys: Option<String>) -> Option<OutputCycle> {
-        if self.mode != InputMode::Chinese {
-            return None;
-        }
+    /// 要換的是哪一段、有哪幾種輸出（第一個是現在的樣子）
+    fn output_target(&self) -> Option<OutputChoice> {
         let cursor = self.editor.cursor();
-        let (at, len, cursor_after, forms) = if self.editor.entering_syllable() {
+        let display: Vec<char> = self.editor.display().chars().collect();
+        let word = self.latin_run();
+        let (at, len, forms) = if self.editor.entering_syllable() {
             if self.raw.is_empty() {
                 return None;
             }
@@ -969,41 +1042,103 @@ impl Session {
             } else {
                 vec![pending, keys, bopomofo]
             };
-            (cursor, 0, true, forms)
-        } else if self.english_word {
-            let word = self.latin_run();
-            let bopomofo = word
-                .chars()
-                .map(|c| crate::readings::symbol_of_key(c.to_ascii_lowercase()))
-                .collect::<Option<String>>()
-                .filter(|b| !b.is_empty())?;
+            (cursor, 0, forms)
+        } else if let Some(bopomofo) = self
+            .english_word
+            .then(|| crate::readings::symbols_of_keys(&word))
+            .flatten()
+        {
             let len = word.len();
-            let forms = vec![OutputForm::Word(word), OutputForm::Text(bopomofo)];
-            (cursor - len, len, true, forms)
+            let forms = vec![OutputForm::Text(word), OutputForm::Text(bopomofo)];
+            (cursor - len, len, forms)
         } else {
             let at = self.select_target()?;
-            let syllable = self.editor.symbols()[at].to_syllable()?.to_string();
-            let keys = crate::readings::keys_for(&syllable)?;
-            let typed = last_keys.filter(|_| at + 1 == cursor);
-            let text = self.cased(typed.as_deref().unwrap_or(keys.trim_end()));
-            let word = self.editor.display().chars().nth(at)?;
-            let forms = vec![
-                OutputForm::Char { keys, word },
-                OutputForm::Text(text),
-                OutputForm::Text(syllable),
-            ];
-            (at, 1, cursor > at, forms)
+            if let Some(syllable) = self.editor.symbols()[at].to_syllable() {
+                let syllable = syllable.to_string();
+                let keys = crate::readings::keys_for(&syllable)?;
+                let typed = self.last_keys.as_deref().filter(|_| at + 1 == cursor);
+                let text = self.cased(typed.unwrap_or(keys.trim_end()));
+                let word = *display.get(at)?;
+                let forms = vec![
+                    OutputForm::Char { keys, word },
+                    OutputForm::Text(text),
+                    OutputForm::Text(syllable),
+                ];
+                (at, 1, forms)
+            } else {
+                self.text_target(&display, at)?
+            }
         };
-        let display: Vec<char> = self.editor.display().chars().collect();
-        Some(OutputCycle {
+        Some(OutputChoice {
             at,
-            len,
-            cursor_after,
+            inside: cursor.checked_sub(at).filter(|&n| n < len),
+            cycle: forms.len(),
             forms,
             now: 0,
+            english_word: self.english_word,
+            shown: display[at..at + len].iter().collect(),
             before: display[..at].iter().collect(),
             after: display[at + len..].iter().collect(),
         })
+    }
+
+    /// 第 `at` 個字所在的那段文字：英數字、一個音節的注音，或單獨一個符號；
+    /// 剛好是一個音節時可以換成按鍵、注音與中文字
+    fn text_target(&self, display: &[char], at: usize) -> Option<(usize, usize, Vec<OutputForm>)> {
+        let c = *display.get(at)?;
+        if c.is_whitespace() {
+            return None;
+        }
+        let run = |same: &dyn Fn(char) -> bool| {
+            let start = display[..at].iter().rposition(|&c| !same(c));
+            let end = display[at..].iter().position(|&c| !same(c));
+            (
+                start.map_or(0, |i| i + 1),
+                end.map_or(display.len(), |n| at + n),
+            )
+        };
+        let is_bopomofo = |c: char| crate::readings::key_of_symbol(c).is_some();
+        let (mut start, mut end) = if c.is_ascii_alphanumeric() {
+            run(&|c| c.is_ascii_alphanumeric())
+        } else if is_bopomofo(c) {
+            run(&is_bopomofo)
+        } else {
+            (at, at + 1)
+        };
+        let text = |start: usize, end: usize| display[start..end].iter().collect::<String>();
+        let keys_of = |text: &str| -> Option<String> {
+            text.chars()
+                .map(|c| crate::readings::key_of_symbol(c).or(c.is_ascii().then_some(c)))
+                .collect::<Option<String>>()
+                .map(|k| k.to_ascii_lowercase())
+        };
+        // 連在一起的注音不是一個音節：只換這一個
+        let syllable = |text: &str| keys_of(text).and_then(|k| crate::mixed::one_syllable(&k));
+        if is_bopomofo(c) && syllable(&text(start, end)).is_none() {
+            (start, end) = (at, at + 1);
+        }
+        let now = text(start, end);
+        let mut forms = vec![OutputForm::Text(now.clone())];
+        if let Some(keys) = keys_of(&now)
+            && let Some(bopomofo) = syllable(&now).or_else(|| {
+                (end - start == 1)
+                    .then(|| crate::readings::symbols_of_keys(&keys))
+                    .flatten()
+            })
+        {
+            let other = if is_bopomofo(c) {
+                keys
+            } else {
+                bopomofo.clone()
+            };
+            forms.push(OutputForm::Text(other));
+            if let Some(word) = self.engine.char_for_reading(&bopomofo)
+                && let Some(keys) = crate::readings::keys_for(&bopomofo)
+            {
+                forms.push(OutputForm::Char { keys, word });
+            }
+        }
+        Some((start, end - start, forms))
     }
 
     fn delete_before_cursor(&mut self, n: usize) {
@@ -1504,35 +1639,20 @@ impl Session {
         }
     }
 
-    /// 組字區第 i 個字是符號（不是注音轉成的字）時，那個符號
-    fn symbol_at(&self, i: usize) -> Option<char> {
-        let sym = self.editor.symbols().get(i)?;
-        if sym.to_syllable().is_some() {
-            return None;
-        }
-        let s = sym.to_char()?;
-        let mut chars = s.chars();
-        chars.next().filter(|_| chars.next().is_none())
-    }
-
-    /// 相關符號選單的按鍵：選了就換掉組字區裡的那個符號，游標留在原處
-    fn symbol_pick_key(&mut self, ev: &KeyEvent) {
+    /// ↓ 在文字上開的選單的按鍵
+    fn output_menu_key(&mut self, ev: &KeyEvent) {
         let per_page = self.per_page;
-        let Some((at, pick)) = self.symbol_pick.as_mut() else {
+        let Some(menu) = self.output_menu.as_mut() else {
             return;
         };
-        let at = *at;
-        match pick.key(ev, per_page) {
+        match menu.list.key(ev, per_page) {
             ListAction::Stay => {}
-            ListAction::Cancel => self.symbol_pick = None,
+            ListAction::Cancel => self.output_menu = None,
             ListAction::Choose(i) => {
-                let chosen = pick.items[i].clone();
-                self.symbol_pick = None;
-                let origin = self.editor.cursor();
-                self.move_cursor_to(at + 1);
-                self.chewing_key(Key::Backspace);
-                self.insert_latin(&chosen);
-                self.move_cursor_to(origin);
+                let form = menu.forms[i];
+                if let Some(menu) = self.output_menu.take() {
+                    self.apply_output(menu.choice, form);
+                }
             }
         }
     }
@@ -1875,22 +1995,23 @@ impl Session {
                 self.reading_key(ev);
                 return self.finish(r, commit);
             }
-            if self.symbol_pick.is_some() {
+            if self.output_menu.is_some() {
                 if !ev.released {
-                    self.symbol_pick_key(ev);
+                    self.output_menu_key(ev);
                 }
                 return self.finish(r, commit);
             }
-            // ↑ 換輸出：只記得剛打、剛換的那一段
-            let cycle = self.output_cycle.take();
-            let last_keys = self.last_keys.take();
+            // 剛打的按鍵順序：選字、↑ ↓ 之後還記得，按了別的鍵就忘記
+            if !self.editor.is_selecting() && !matches!(ev.key, Key::Up | Key::Down | Key::Esc) {
+                self.last_keys = None;
+            }
             if ev.key == Key::Up
                 && !ev.mods.shift
                 && !ev.mods.has_command_modifier()
                 && !self.editor.is_selecting()
                 && self.emoji.is_none()
                 && self.ai_suggestion().is_none()
-                && self.cycle_output(cycle, last_keys)
+                && self.cycle_output()
             {
                 return self.finish(r, commit);
             }
@@ -1946,30 +2067,17 @@ impl Session {
                 self.english_alt = None;
             }
             if ev.key == Key::Down && !self.editor.is_selecting() && self.emoji.is_none() {
-                // 游標停在英文上時沒有候選可選
-                if self
-                    .select_target()
-                    .is_some_and(|i| self.sym_letter(i) || self.sym_space(i))
-                {
-                    return self.finish(r, commit);
-                }
-                // 游標停在符號上：列出同一類的符號（］→ 」』）…），不是 chewing 的符號分類選單
-                if !self.editor.entering_syllable()
-                    && let Some(at) = self.select_target()
-                    && let Some(items) = self.symbol_at(at).and_then(crate::symbols::related)
-                {
-                    let items = items.into_iter().map(String::from).collect();
-                    self.symbol_pick = Some((at, ListPick::new(items)));
-                    return self.finish(r, commit);
-                }
-                if !self.editor.entering_syllable()
-                    && !self.editor.is_empty()
-                    && self.ai_suggestion().is_none()
+                self.ai = None;
+                // 中文字選字，其他的列出可以換成的樣子；chewing 在符號上開的是符號分類選單，不用它
+                if !self.open_output_menu()
+                    && !self.editor.entering_syllable()
+                    && self
+                        .select_target()
+                        .is_some_and(|i| self.editor.symbols()[i].to_syllable().is_some())
                 {
                     self.start_select();
-                    r.eaten = true;
-                    return self.finish(r, commit);
                 }
+                return self.finish(r, commit);
             }
             if self.english_word_key(ev) || self.ai_key(ev, &mut commit) {
             } else if self.emoji.is_some() {
@@ -2701,7 +2809,7 @@ impl Session {
         self.raw.clear();
         self.english_alt = None;
         self.english_word = false;
-        self.output_cycle = None;
+        self.chosen = None;
         self.last_keys = None;
         text
     }
@@ -2738,7 +2846,7 @@ impl Session {
     /// 丟棄組字內容與 Shift 狀態（App 中止組字時）
     pub fn reset(&mut self) {
         self.english_word = false;
-        self.output_cycle = None;
+        self.chosen = None;
         self.last_keys = None;
         self.editor.clear();
         self.shift.reset();
@@ -2757,7 +2865,7 @@ impl Session {
         self.menu = None;
         self.symbol_prefix = false;
         self.recent.clear();
-        self.symbol_pick = None;
+        self.output_menu = None;
     }
 
     /// 切到別的輸入法再切回來（重新連線）：`on_focus = "remember"` 時沿用上次的中英狀態
@@ -2879,8 +2987,8 @@ impl Session {
         if let Some(pick) = &self.reading {
             return Some(pick.list.page(self.per_page));
         }
-        if let Some((_, pick)) = &self.symbol_pick {
-            return Some(pick.page(self.per_page));
+        if let Some(menu) = &self.output_menu {
+            return Some(menu.list.page(self.per_page));
         }
         if !self.editor.is_selecting() {
             return self.typing_popup();
@@ -2987,32 +3095,50 @@ struct Pick {
     corrected: bool,
 }
 
-/// ↑ 換輸出的其中一種
+/// 一段文字可以換成的樣子
 #[derive(Debug, Clone)]
 enum OutputForm {
     /// 組好的字與它的按鍵（一聲是空白）
     Char { keys: String, word: char },
     /// 還在打的音節
     Pending(String),
-    /// 還在打的英文單字
-    Word(String),
-    /// 按鍵或注音，當成一般文字
+    /// 按鍵、注音、符號或英文
     Text(String),
 }
 
-/// ↑ 正在換的那一段
+/// ↑ ↓ 換輸出的那一段
 #[derive(Debug, Clone)]
-struct OutputCycle {
-    /// 在組字區的位置與目前的字數
+struct OutputChoice {
+    /// 在組字區的位置
     at: usize,
-    len: usize,
-    /// 游標在這一段後面（不然在前面）
-    cursor_after: bool,
+    /// 游標在這一段裡面（或前面）的第幾個字；後面是 `None`
+    inside: Option<usize>,
     forms: Vec<OutputForm>,
+    /// 前幾種是 ↑ 輪流換的，其他只在 ↓ 的選單
+    cycle: usize,
     now: usize,
-    /// 前後的文字
+    /// 原本是還在打的英文單字
+    english_word: bool,
+    /// 現在顯示的文字（還在打的音節是空的）與前後的文字
+    shown: String,
     before: String,
     after: String,
+}
+
+impl OutputChoice {
+    fn cursor(&self) -> usize {
+        let len = self.shown.chars().count();
+        self.at + self.inside.map_or(len, |n| n.min(len))
+    }
+}
+
+/// ↓ 在文字上開的選單
+#[derive(Debug)]
+struct OutputMenu {
+    choice: OutputChoice,
+    /// 每一項是 `choice.forms` 的第幾個
+    forms: Vec<usize>,
+    list: ListPick,
 }
 
 /// 候選清單（選字中）：詞與單字合併成同一份，由 ZCT 自己翻頁與選擇
