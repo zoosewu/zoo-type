@@ -217,7 +217,9 @@ const RELATED: &[&[char]] = &[
     &['％', '%', '‰'],
     &['＆', '&'],
     &['︿', '^'],
-    &['｜', '|', '∣'],
+    &[
+        '｜', '|', '∣', '↑', '↓', '←', '→', '↖', '↗', '↙', '↘', '↕', '↔',
+    ],
     &['｀', '`'],
 ];
 
@@ -270,6 +272,13 @@ mod tests {
         assert_eq!(symbol(b'\'', false, true, Full, Keyboard), Some('、'));
         assert_eq!(symbol(b'\'', false, true, Half, Keyboard), Some('、'));
         assert_eq!(symbol(b'\'', true, true, Full, Keyboard), Some('＂'));
+    }
+
+    #[test]
+    fn vertical_bar_lists_every_arrow() {
+        let r = related('｜').unwrap();
+        assert!("↑↓←→↖↗↙↘↕↔".chars().all(|c| r.contains(&c)), "{r:?}");
+        assert_eq!(related('↑').unwrap()[..2], ['↑', '｜']);
     }
 
     fn s(c: u8, shift: bool, width: Width, style: SymbolStyle) -> Option<char> {
