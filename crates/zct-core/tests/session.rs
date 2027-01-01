@@ -93,11 +93,12 @@ impl Harness {
         format!("{}{}", self.committed, self.s.preedit().text)
     }
 
-    /// 依美式鍵盤字元輸入（大千排列）
+    /// 依美式鍵盤字元輸入（大千排列）；`^` 是 ↑
     fn type_str(&mut self, keys: &str) -> Vec<KeyResult> {
         keys.bytes()
             .map(|b| match b {
                 b' ' => self.press(Key::Space, Mods::NONE),
+                b'^' => self.press(Key::Up, Mods::NONE),
                 c => self.press(Key::Char(c), Mods::NONE),
             })
             .collect()
@@ -3258,4 +3259,149 @@ fn chinese_first_symbol_does_not_drop_the_syllable() {
     }
     h.type_str("3");
     assert_eq!(h.s.preedit().text, "你好");
+}
+
+/// 還沒完成的英文按 Backspace：前面是英文單字的符號才停下，打錯的注音整段刪掉
+#[test]
+fn backspace_stops_only_at_symbols_after_english() {
+    let cases = [
+        ("google.com", "google."),
+        ("google.com.tw", "google.com."),
+        ("index.html", "index."),
+        ("foo/bar", "foo/"),
+        ("my_name", "my_"), // _ 不是注音鍵
+        ("f;e", ""),
+        ("ru/f", ""),
+        ("5/f", ""),
+        ("cl;e", ""),
+        ("vu;d", ""),
+        ("f;", ""),
+        ("fb.com", ""),
+        ("zct.rs", ""),
+    ];
+    for (keys, want) in cases {
+        let mut h = english_first();
+        type_text(&mut h, keys);
+        h.press(Key::Backspace, Mods::NONE);
+        assert_eq!(h.text(), want, "{keys}");
+    }
+    // 前面的中文留著；加進詞庫的英文不限長度
+    let mut h = english_first();
+    h.type_str("su3f;e");
+    assert_eq!(h.s.preedit().text, "你f;e");
+    h.press(Key::Backspace, Mods::NONE);
+    assert_eq!(h.s.preedit().text, "你");
+    let mut h = english_first();
+    h.s.engine().add_phrase("fb", "").unwrap();
+    h.type_str("fb.com");
+    h.press(Key::Backspace, Mods::NONE);
+    assert_eq!(h.text(), "fb.");
+}
+
+/// ↑：剛打的字換成按鍵、注音，再按回到原本的字
+#[test]
+fn up_cycles_char_keys_and_bopomofo() {
+    // （按鍵, 每按一次 ↑ 的畫面）
+    let cases: [(&str, &[&str]); 8] = [
+        ("zo ", &["非", "zo", "ㄈㄟ", "非", "zo"]),
+        ("5 ", &["之", "5", "ㄓ", "之"]),
+        ("su3cl3", &["你好", "你cl3", "你ㄏㄠˇ", "你好"]),
+        ("us3", &["你", "us3", "ㄋㄧˇ", "你"]), // 按鍵照打的順序
+        ("su3zo", &["你ㄈㄟ", "你zo", "你ㄈㄟ", "你ㄈㄟ", "你zo"]), // 還沒打完
+        ("eu3", &["ㄍㄧˇ", "eu3", "ㄍㄧˇ", "ㄍㄧˇ"]), // 組不成字
+        ("su3`,", &["你，", "你，"]),           // 符號沒有按鍵可換
+        ("hello ", &["hello ", "hello "]),
+    ];
+    for (keys, want) in cases {
+        let mut h = Harness::new();
+        h.type_str(keys);
+        let mut got = vec![h.text()];
+        for _ in 1..want.len() {
+            h.press(Key::Up, Mods::NONE);
+            got.push(h.text());
+        }
+        assert_eq!(got, want, "{keys}");
+    }
+}
+
+/// 換完接著打的還是注音：5月、ㄓ是
+#[test]
+fn typing_goes_on_after_up() {
+    let cases = [
+        ("5 ^m,4", "5月"),
+        ("5 ^^g4", "ㄓ是"),
+        ("su^3", "suˇ"),  // 換成文字後，聲調鍵是單獨的符號
+        ("su^^^3", "你"), // 換回還在打的音節：接著打
+    ];
+    for (keys, want) in cases {
+        let mut h = Harness::new();
+        h.type_str(keys);
+        assert_eq!(h.text(), want, "{keys}");
+    }
+    // 換一輪回來，和沒按過 ↑ 一樣
+    let mut plain = Harness::new();
+    plain.type_str("5 m,4");
+    let mut h = Harness::new();
+    h.type_str("5 ^^^m,4");
+    assert_eq!(h.text(), plain.text());
+    let mut h = Harness::new();
+    h.type_str("5 ^");
+    h.press(Key::Enter, Mods::NONE);
+    assert_eq!(h.committed, "5");
+}
+
+/// 自己選過的字、前後的字，換一輪回來都不變；游標前移時換的是 ↓ 會選的那個字
+#[test]
+fn up_keeps_chosen_words() {
+    let mut h = Harness::new();
+    h.type_str("zo ");
+    let items = h.press(Key::Down, Mods::NONE).candidates.unwrap().items;
+    let n = items.iter().position(|w| w != "非").unwrap();
+    let word = items[n].clone();
+    h.type_str(&(n + 1).to_string());
+    assert_eq!(h.s.preedit().text, word);
+    h.type_str("^");
+    assert_eq!(h.s.preedit().text, "zo");
+    h.type_str("^^");
+    assert_eq!(h.s.preedit().text, word, "選過的字還在");
+
+    let mut h = Harness::new();
+    h.type_str("wu0 fu4cp3cl3");
+    let text = h.s.preedit().text;
+    assert_eq!(text, "天氣很好");
+    h.press(Key::Home, Mods::NONE);
+    let cursor = h.s.preedit().cursor;
+    h.type_str("^");
+    assert_eq!(h.s.preedit().text, "wu0氣很好");
+    h.type_str("^");
+    assert_eq!(h.s.preedit().text, "ㄊㄧㄢ氣很好");
+    h.type_str("^");
+    assert_eq!(h.s.preedit().text, text);
+    assert_eq!(h.s.preedit().cursor, cursor, "游標在原位");
+}
+
+/// 英文優先：打字照舊；轉成英文的單字按 ↑ 換成注音符號，再按換回來接著打
+#[test]
+fn english_first_up_cycles_too() {
+    let mut h = english_first();
+    h.type_str("su3");
+    assert_eq!(h.text(), "你");
+    h.type_str("^");
+    assert_eq!(h.text(), "su3");
+    let mut h = english_first();
+    h.type_str("f;e");
+    assert_eq!(h.text(), "f;e");
+    h.type_str("^");
+    assert_eq!(h.text(), "ㄑㄤㄍ");
+    h.type_str("^u3 ");
+    assert_eq!(h.text(), "f;eu3 ");
+    // 組字區顯示按鍵時，先換成注音
+    let mut h = Harness::with_config(show_keys_config(false));
+    h.type_str("zo");
+    assert_eq!(h.text(), "zo");
+    h.type_str("^");
+    assert_eq!(h.text(), "ㄈㄟ");
+    assert!(h.s.candidates().is_none());
+    h.type_str("^ ");
+    assert_eq!(h.text(), "zo ");
 }

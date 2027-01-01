@@ -453,6 +453,14 @@ impl Engine {
         shape && self.is_english(keys)
     }
 
+    /// 一段注音鍵能不能確定是英文：使用者加入的字不限長度；
+    /// 字典裡的要 3 個字母以上（`cl`、`vu` 這種罕用字多半是打錯的注音）
+    pub(crate) fn is_plain_english(&self, word: &str) -> bool {
+        self.is_english(word)
+            && (word.len() >= 3
+                || self.user_words().verdict(&word.to_ascii_lowercase()) == Some(true))
+    }
+
     /// B：候選窗要附上英文嗎
     pub(crate) fn english_candidate(&self, keys: &str) -> bool {
         crate::mixed::english_candidate_shape(keys) && self.is_english(keys)

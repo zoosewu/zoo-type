@@ -351,6 +351,10 @@ pub struct Session {
     caps_lock: bool,
     /// 英文優先：組不成注音而轉成英文的單字還在打（按鍵都是字元本身，空白結束）
     english_word: bool,
+    /// 剛按 ↑ 換了輸出：再按 ↑ 換下一種（按了別的鍵就結束）
+    output_cycle: Option<OutputCycle>,
+    /// 剛完成的音節照打的順序的按鍵（按了別的鍵就忘記）
+    last_keys: Option<String>,
     /// B：剛完成的音節按鍵也是英文單字 → 候選窗附上的英文
     english_alt: Option<String>,
     /// E：游標前最後一個字（本輸入法送出的，或交給 App 的按鍵）；未知時為 None
@@ -431,6 +435,8 @@ impl Session {
             raw_english_ok: false,
             caps_lock: false,
             english_word: false,
+            output_cycle: None,
+            last_keys: None,
             english_alt: None,
             last_char: None,
             emoji: None,
@@ -895,6 +901,115 @@ impl Session {
                     && ev.mods.shift
                     && !ev.mods.has_command_modifier()
                     && matches!(ev.key, Key::Char(c) if c.is_ascii_alphabetic()))
+    }
+
+    /// ↑：剛打的字（或 ↓ 會選的字）在「字 → 按鍵 → 注音」之間換，例如 隻 → `5` → ㄓ → 隻。
+    /// 正在打的音節、英文優先轉出的單字也可以；沒有可以換的回傳 false
+    fn cycle_output(&mut self, cycle: Option<OutputCycle>, last_keys: Option<String>) -> bool {
+        let Some(mut c) = cycle.or_else(|| self.output_target(last_keys)) else {
+            return false;
+        };
+        if self.editor.entering_syllable() {
+            self.clear_syllable();
+        } else {
+            self.move_cursor_to(c.at + c.len);
+            self.delete_before_cursor(c.len);
+        }
+        c.now = (c.now + 1) % c.forms.len();
+        let form = c.forms[c.now].clone();
+        self.english_word = false;
+        let shown = match &form {
+            OutputForm::Text(text) | OutputForm::Word(text) => {
+                self.insert_latin(text);
+                self.english_word = matches!(form, OutputForm::Word(_));
+                text.clone()
+            }
+            OutputForm::Char { keys, word } => {
+                for b in keys.bytes() {
+                    self.chewing_key(if b == b' ' { Key::Space } else { Key::Char(b) });
+                }
+                word.to_string()
+            }
+            OutputForm::Pending(_) => String::new(),
+        };
+        c.len = shown.chars().count();
+        // 前後的字、自己選過的字維持原樣
+        let want: Vec<char> = (c.before.chars())
+            .chain(shown.chars())
+            .chain(c.after.chars())
+            .collect();
+        self.restore_choices(&want);
+        self.move_cursor_to(if c.cursor_after { c.at + c.len } else { c.at });
+        if let OutputForm::Pending(keys) = form {
+            for b in keys.bytes() {
+                self.chewing_key(Key::Char(b));
+            }
+            self.raw = keys;
+        }
+        self.output_cycle = Some(c);
+        true
+    }
+
+    /// ↑ 要換的是哪一段、有哪幾種輸出（第一個是現在的樣子）
+    fn output_target(&self, last_keys: Option<String>) -> Option<OutputCycle> {
+        if self.mode != InputMode::Chinese {
+            return None;
+        }
+        let cursor = self.editor.cursor();
+        let (at, len, cursor_after, forms) = if self.editor.entering_syllable() {
+            if self.raw.is_empty() {
+                return None;
+            }
+            let keys = OutputForm::Text(self.cased(&self.raw));
+            let bopomofo = OutputForm::Text(self.editor.syllable_buffer_display());
+            let pending = OutputForm::Pending(self.raw.clone());
+            // 組字區本來就顯示按鍵時，先換成注音才看得出變化
+            let forms = if self.showing_keys() {
+                vec![pending, bopomofo, keys]
+            } else {
+                vec![pending, keys, bopomofo]
+            };
+            (cursor, 0, true, forms)
+        } else if self.english_word {
+            let word = self.latin_run();
+            let bopomofo = word
+                .chars()
+                .map(|c| crate::readings::symbol_of_key(c.to_ascii_lowercase()))
+                .collect::<Option<String>>()
+                .filter(|b| !b.is_empty())?;
+            let len = word.len();
+            let forms = vec![OutputForm::Word(word), OutputForm::Text(bopomofo)];
+            (cursor - len, len, true, forms)
+        } else {
+            let at = self.select_target()?;
+            let syllable = self.editor.symbols()[at].to_syllable()?.to_string();
+            let keys = crate::readings::keys_for(&syllable)?;
+            let typed = last_keys.filter(|_| at + 1 == cursor);
+            let text = self.cased(typed.as_deref().unwrap_or(keys.trim_end()));
+            let word = self.editor.display().chars().nth(at)?;
+            let forms = vec![
+                OutputForm::Char { keys, word },
+                OutputForm::Text(text),
+                OutputForm::Text(syllable),
+            ];
+            (at, 1, cursor > at, forms)
+        };
+        let display: Vec<char> = self.editor.display().chars().collect();
+        Some(OutputCycle {
+            at,
+            len,
+            cursor_after,
+            forms,
+            now: 0,
+            before: display[..at].iter().collect(),
+            after: display[at + len..].iter().collect(),
+        })
+    }
+
+    fn delete_before_cursor(&mut self, n: usize) {
+        for _ in 0..n {
+            self.chewing_key(Key::Backspace);
+        }
     }
 
     /// 英文優先：把這個音節的按鍵換成英文字母放進組字區，接著打的鍵都是字元本身
@@ -1529,7 +1644,17 @@ impl Session {
                 self.chewing_key(if b == b' ' { Key::Space } else { Key::Char(b) });
             }
         }
-        let want: Vec<char> = text.chars().collect();
+        self.restore_choices(&text.chars().collect::<Vec<_>>());
+        self.chewing_key(Key::End);
+        // 還原原文不算選字修正
+        self.picks.clear();
+        self.raw.clear();
+        self.english_alt = None;
+        self.reconvert_original = Some(text.to_owned());
+    }
+
+    /// 組字區的字照讀音重新打過之後，選回 `want` 的字（不算選字修正）；游標會移動
+    fn restore_choices(&mut self, want: &[char]) {
         // 每次修正最左邊不一樣的位置：選從那裡開始、和原文一樣的最長候選
         for _ in 0..want.len() {
             let shown: Vec<char> = self.editor.display().chars().collect();
@@ -1557,7 +1682,9 @@ impl Session {
                     .map(|(i, _)| i)
             });
             match best {
-                Some(i) => self.select_menu(i),
+                Some(i) => {
+                    self.choose_menu(i);
+                }
                 None => {
                     let _ = self.editor.cancel_selecting();
                     self.menu = None;
@@ -1569,12 +1696,6 @@ impl Session {
             let _ = self.editor.cancel_selecting();
         }
         self.menu = None;
-        self.chewing_key(Key::End);
-        // 還原原文不算選字修正
-        self.picks.clear();
-        self.raw.clear();
-        self.english_alt = None;
-        self.reconvert_original = Some(text.to_owned());
     }
 
     /// 送出的文字記住讀音（用按鍵前的組字內容對照）
@@ -1610,6 +1731,9 @@ impl Session {
             Key::Char(c) if !ev.mods.shift && !was_selecting => {
                 if is_tone(c) {
                     self.complete_segment();
+                    if let Some(keys) = &mut self.last_keys {
+                        keys.push(c as char);
+                    }
                     return true;
                 } else {
                     if self.raw.is_empty() {
@@ -1648,38 +1772,49 @@ impl Session {
         self.editor.cancel_entering_syllable();
     }
 
-    /// 游標前的字元：英文單字裡的字元（非空白的 ASCII）才有值
-    fn latin_before_cursor(&self) -> Option<u8> {
-        let c = self.editor.cursor();
-        (c > 0)
-            .then(|| self.editor.symbols()[c - 1].to_char())
-            .flatten()
-            .filter(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_graphic())
-            .map(|s| s.as_bytes()[0])
+    /// 緊接在游標前、沒有空白的一段英數字與半形符號
+    fn latin_run(&self) -> String {
+        let symbols = &self.editor.symbols()[..self.editor.cursor()];
+        let run: Vec<char> = symbols
+            .iter()
+            .rev()
+            .map_while(|s| s.to_char())
+            .filter_map(|s| s.chars().next())
+            .take_while(char::is_ascii_graphic)
+            .collect();
+        run.into_iter().rev().collect()
     }
 
-    /// 還沒完成的英文單字按 Backspace：刪掉最後一個符號後面的字母數字（`google.com` → `google.`）；
-    /// 游標前就是符號時只刪這個符號。回傳單字是不是還有剩
+    /// 還沒完成的英文單字按 Backspace：刪到上一個分隔的符號為止（`google.com` → `google.`），
+    /// 游標前就是分隔的符號時只刪這個符號。回傳單字是不是還有剩
+    ///
+    /// `, . / ; -` 也是注音鍵，前面是英文單字才算分隔：打錯的注音（`f;e`）整段刪掉
     fn delete_word_part_before_cursor(&mut self) -> bool {
-        if self
-            .latin_before_cursor()
-            .is_some_and(|b| b.is_ascii_punctuation())
-        {
-            self.chewing_key(Key::Backspace);
-        } else {
-            while self
-                .latin_before_cursor()
-                .is_some_and(|b| b.is_ascii_alphanumeric())
-            {
-                self.chewing_key(Key::Backspace);
-            }
-        }
-        self.latin_before_cursor().is_some()
+        let run = self.latin_run();
+        let separator = |i: usize| {
+            let c = run.as_bytes()[i];
+            let word = run[..i]
+                .rsplit(|c: char| !c.is_ascii_alphanumeric())
+                .next()
+                .unwrap_or_default();
+            c.is_ascii_punctuation()
+                && (!crate::mixed::is_bopomofo_key(c) || self.engine.is_plain_english(word))
+        };
+        let keep = match run.len().checked_sub(1) {
+            Some(last) if separator(last) => last,
+            _ => (0..run.len())
+                .rev()
+                .find(|&i| separator(i))
+                .map_or(0, |i| i + 1),
+        };
+        self.delete_before_cursor(run.len() - keep);
+        keep > 0
     }
 
     /// 音節完成：候選窗要附上的另一個選項 —— 自訂縮寫的詞優先，其次是英文單字
     fn complete_segment(&mut self) {
         let raw = std::mem::take(&mut self.raw);
+        self.last_keys = (!raw.is_empty()).then(|| raw.clone());
         self.english_alt = self.engine.abbreviation(&raw).or_else(|| {
             (self.mixed.english_candidate
                 && self.raw_english_ok
@@ -1744,6 +1879,19 @@ impl Session {
                 if !ev.released {
                     self.symbol_pick_key(ev);
                 }
+                return self.finish(r, commit);
+            }
+            // ↑ 換輸出：只記得剛打、剛換的那一段
+            let cycle = self.output_cycle.take();
+            let last_keys = self.last_keys.take();
+            if ev.key == Key::Up
+                && !ev.mods.shift
+                && !ev.mods.has_command_modifier()
+                && !self.editor.is_selecting()
+                && self.emoji.is_none()
+                && self.ai_suggestion().is_none()
+                && self.cycle_output(cycle, last_keys)
+            {
                 return self.finish(r, commit);
             }
             // Enter 送出整句之前：確認這次的選字修正
@@ -2131,13 +2279,20 @@ impl Session {
 
     /// 選取候選清單第 `i` 項：換算回 chewing 的（詞長那一組, 頁, 索引）後選字
     fn select_menu(&mut self, i: usize) {
+        let pick = self.pick_at(i);
+        if self.choose_menu(i) {
+            self.record_pick(pick);
+        }
+    }
+
+    /// 選第 i 個候選；沒有這個候選回傳 false
+    fn choose_menu(&mut self, i: usize) -> bool {
         let Some(menu) = self.menu.as_ref() else {
-            return;
+            return false;
         };
         let Some(item) = menu.items.get(i).cloned() else {
-            return;
+            return false;
         };
-        let pick = self.pick_at(i);
         match item.kind {
             MenuKind::English => self.apply_english(),
             MenuKind::Word { group, index } => {
@@ -2165,7 +2320,7 @@ impl Session {
         }
         self.menu = None;
         self.highlight = 0;
-        self.record_pick(pick);
+        true
     }
 
     /// 選字開始：依序走過 chewing 每一種詞長的候選（長的詞在前、單字在後），合併成一份清單
@@ -2546,6 +2701,8 @@ impl Session {
         self.raw.clear();
         self.english_alt = None;
         self.english_word = false;
+        self.output_cycle = None;
+        self.last_keys = None;
         text
     }
 
@@ -2581,6 +2738,8 @@ impl Session {
     /// 丟棄組字內容與 Shift 狀態（App 中止組字時）
     pub fn reset(&mut self) {
         self.english_word = false;
+        self.output_cycle = None;
+        self.last_keys = None;
         self.editor.clear();
         self.shift.reset();
         self.highlight = 0;
@@ -2826,6 +2985,34 @@ struct Pick {
     syllables: Vec<chewing::zhuyin::Syllable>,
     word: String,
     corrected: bool,
+}
+
+/// ↑ 換輸出的其中一種
+#[derive(Debug, Clone)]
+enum OutputForm {
+    /// 組好的字與它的按鍵（一聲是空白）
+    Char { keys: String, word: char },
+    /// 還在打的音節
+    Pending(String),
+    /// 還在打的英文單字
+    Word(String),
+    /// 按鍵或注音，當成一般文字
+    Text(String),
+}
+
+/// ↑ 正在換的那一段
+#[derive(Debug, Clone)]
+struct OutputCycle {
+    /// 在組字區的位置與目前的字數
+    at: usize,
+    len: usize,
+    /// 游標在這一段後面（不然在前面）
+    cursor_after: bool,
+    forms: Vec<OutputForm>,
+    now: usize,
+    /// 前後的文字
+    before: String,
+    after: String,
 }
 
 /// 候選清單（選字中）：詞與單字合併成同一份，由 ZCT 自己翻頁與選擇
