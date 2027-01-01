@@ -74,70 +74,11 @@ pub enum State {
 
 /// 讀 `current.txt` 判斷自己是不是目前版本
 pub fn state() -> State {
-    let Some(exe) = std::env::current_exe().ok() else {
-        return State::Current;
-    };
-    let Some(folder) = exe.parent() else {
-        return State::Current;
-    };
-    let Some(root) = folder.parent() else {
-        return State::Current;
-    };
-    let Some(own) = folder.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-        return State::Current;
-    };
-    let Ok(text) = std::fs::read_to_string(root.join("current.txt")) else {
-        return State::Current;
-    };
-    parse(&text, &own, root)
-}
-
-fn parse(text: &str, own: &str, root: &std::path::Path) -> State {
-    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
-    let (Some(dir), Some(protocol)) = (
-        lines.next(),
-        lines.next().and_then(|p| p.parse::<u32>().ok()),
-    ) else {
-        return State::Current;
-    };
-    if dir.eq_ignore_ascii_case(own) {
-        return State::Current;
-    }
-    State::Stale {
-        same_protocol: protocol == PROTOCOL_VERSION,
-        current_exe: root.join(dir).join("zoo-type-service.exe"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn current_and_stale() {
-        let root = Path::new(r"C:\ZCT");
-        let p = PROTOCOL_VERSION;
-        assert_eq!(
-            parse(&format!("0.2.0\n{p}\n"), "0.2.0", root),
-            State::Current
-        );
-        assert_eq!(
-            parse(&format!("0.3.0\n{p}\n"), "0.2.0", root),
-            State::Stale {
-                same_protocol: true,
-                current_exe: root.join("0.3.0").join("zoo-type-service.exe"),
-            }
-        );
-        assert!(matches!(
-            parse(&format!("0.3.0\n{}\n", p + 1), "0.2.0", root),
-            State::Stale {
-                same_protocol: false,
-                ..
-            }
-        ));
-        // 格式不對就當作目前版本（照常運作）
-        assert_eq!(parse("", "0.2.0", root), State::Current);
-        assert_eq!(parse("0.3.0\nabc", "0.2.0", root), State::Current);
+    match zct_host::update::replaced_by() {
+        None => State::Current,
+        Some(i) => State::Stale {
+            same_protocol: i.protocol == PROTOCOL_VERSION,
+            current_exe: i.dir.join("zoo-type-service.exe"),
+        },
     }
 }

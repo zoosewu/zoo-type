@@ -7,11 +7,12 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use slint::{Model, ModelRc, SharedString, StandardListViewItem, VecModel};
 use zct_core::config::{Color, Layout};
 use zct_core::hotkey::{Binding, Hotkey};
+use zct_core::menu::UpdateState;
 use zct_core::paths::DataRoot;
 use zct_core::{AppRule, AppRules, Config, PhraseAction, PhraseEntry};
 use zct_ipc::pipe::Client;
@@ -917,7 +918,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     // 「版本說明」「手動下載」要開的 Release 頁面
     let update_page = Rc::new(RefCell::new(String::new()));
+    let update_watch = Rc::new(RefCell::new(UpdateWatch::default()));
     let refresh = {
+        let update_watch = update_watch.clone();
         let (ui_weak, state, show_phrases) = (ui.as_weak(), state.clone(), show_phrases.clone());
         let update_page = update_page.clone();
         move || {
@@ -965,6 +968,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.set_backups(ModelRc::new(VecModel::from(b)));
             }
             if let Ok(Response::Status { update, .. }) = st.service.call(Request::Status) {
+                let update = update_watch.borrow_mut().next(replaced_by(), Ok(update));
                 show_update(&ui, &update, &update_page);
             }
             ui.set_online(st.service.client.is_some());
@@ -1041,6 +1045,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let update_poll = slint::Timer::default();
     {
         let (ui_weak, state, page) = (ui.as_weak(), state.clone(), update_page.clone());
+        let watch = update_watch.clone();
         update_poll.start(
             slint::TimerMode::Repeated,
             Duration::from_secs(1),
@@ -1049,25 +1054,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if !ui.get_checking_update() {
                     return;
                 }
-                match state.borrow_mut().service.call(Request::Status) {
-                    Ok(Response::Status { update, .. }) => show_update(&ui, &update, &page),
-                    Ok(_) => {}
-                    Err(e) => {
-                        ui.set_checking_update(false);
-                        show_update_status(&ui, &e, None, None);
-                    }
-                }
+                let answer = match state.borrow_mut().service.call(Request::Status) {
+                    Ok(Response::Status { update, .. }) => Ok(update),
+                    Ok(_) => return,
+                    Err(e) => Err(e),
+                };
+                let update = watch.borrow_mut().next(replaced_by(), answer);
+                show_update(&ui, &update, &page);
             },
         );
     }
     // 送出更新指令後，狀態由上面的計時器接手
     let send_update = {
-        let (ui_weak, state) = (ui.as_weak(), state.clone());
+        let (ui_weak, state, page) = (ui.as_weak(), state.clone(), update_page.clone());
+        let watch = update_watch.clone();
         move |command: Command| {
             let ui = ui_weak.unwrap();
-            match state.borrow_mut().service.call(Request::Command(command)) {
+            let sent = state.borrow_mut().service.call(Request::Command(command));
+            match sent {
                 Ok(_) => ui.set_checking_update(true),
-                Err(e) => show_update_status(&ui, &e, None, None),
+                Err(e) => {
+                    let update = watch.borrow_mut().next(replaced_by(), Err(e));
+                    show_update(&ui, &update, &page);
+                }
             }
         }
     };
@@ -1291,8 +1300,58 @@ fn pick_folder(_start: &std::path::Path) -> Option<std::path::PathBuf> {
     None
 }
 
+/// 安裝中連不上服務多久才算失敗：換版時舊服務結束、新服務接手，中間會斷線
+const HANDOVER: Duration = Duration::from_secs(20);
+
+/// 已經裝好的新版版號（這個視窗是舊版）
+fn replaced_by() -> Option<String> {
+    zct_host::update::manages_updates()
+        .then(zct_host::update::replaced_by)
+        .flatten()
+        .map(|i| i.version)
+}
+
+/// 「關於」頁要顯示的更新狀態：服務的回答，加上換版時的斷線
+#[derive(Default)]
+struct UpdateWatch {
+    last: UpdateState,
+    /// 安裝中開始連不上服務的時間
+    lost: Option<Instant>,
+}
+
+impl UpdateWatch {
+    /// `replaced_by`：已經裝好的新版；`answer`：服務的回答，連不上是 `Err`（原因記到標準錯誤）
+    fn next(
+        &mut self,
+        replaced_by: Option<String>,
+        answer: Result<UpdateState, String>,
+    ) -> UpdateState {
+        let next = match (replaced_by, answer) {
+            // 新服務會說「已是最新版」，但這個視窗還是舊版：請使用者重新開啟
+            (Some(version), _) => UpdateState::Installed(version),
+            (None, Ok(update)) => update,
+            (None, Err(e)) => {
+                eprintln!("問不到更新狀態：{e}");
+                let lost = *self.lost.get_or_insert_with(Instant::now);
+                match &self.last {
+                    UpdateState::Installing(_) if lost.elapsed() < HANDOVER => {
+                        return self.last.clone();
+                    }
+                    UpdateState::Installing(_) | UpdateState::Downloading { .. } => {
+                        UpdateState::Failed("輸入法服務沒有回應".into())
+                    }
+                    _ => UpdateState::CheckFailed,
+                }
+            }
+        };
+        self.lost = None;
+        self.last = next.clone();
+        next
+    }
+}
+
 /// 更新走到哪一步（與輸入法圖示選單同一份狀態）；`page` 記下「版本說明」「手動下載」要開的頁面
-fn show_update(ui: &SettingsWindow, update: &zct_core::menu::UpdateState, page: &RefCell<String>) {
+fn show_update(ui: &SettingsWindow, update: &UpdateState, page: &RefCell<String>) {
     ui.set_checking_update(update.busy());
     let status = update.status();
     show_update_status(
@@ -1647,10 +1706,39 @@ mod ui_tests {
             .collect()
     }
 
+    /// 換版時舊服務結束、管道斷線：繼續顯示「正在安裝」，裝好後請使用者重新開啟（0.1.13 曾顯示系統錯誤）
+    #[test]
+    fn update_handover_is_not_an_error() {
+        let installing = UpdateState::Installing("0.2.0".into());
+        let lost = || Err("系統錯誤：管道狀態不正確。 (0x800700E6)".to_string());
+        let mut w = UpdateWatch::default();
+        assert_eq!(w.next(None, Ok(installing.clone())), installing);
+        assert_eq!(w.next(None, lost()), installing);
+        assert!(w.next(None, lost()).busy(), "繼續詢問");
+        // 新服務回答「已是最新版」，這個視窗還是舊版
+        let installed = UpdateState::Installed("0.2.0".into());
+        let latest = UpdateState::Latest { checked: None };
+        assert_eq!(w.next(Some("0.2.0".into()), Ok(latest)), installed);
+        assert_eq!(w.next(Some("0.2.0".into()), lost()), installed);
+        assert!(!installed.busy());
+
+        // 一直連不上：說明原因、可以手動下載
+        let mut w = UpdateWatch {
+            last: installing,
+            lost: Instant::now().checked_sub(HANDOVER),
+        };
+        assert_eq!(
+            w.next(None, lost()),
+            UpdateState::Failed("輸入法服務沒有回應".into())
+        );
+        // 不是在更新：檢查失敗，可以重試
+        let mut w = UpdateWatch::default();
+        assert_eq!(w.next(None, lost()), UpdateState::CheckFailed);
+    }
+
     /// 「關於」頁照共用的更新狀態顯示狀態列與按鈕（用詞照 zoo-release 的 UI.md）
     #[test]
     fn about_page_shows_update_status_and_actions() {
-        use zct_core::menu::UpdateState;
         i_slint_backend_testing::init_no_event_loop();
         let ui = SettingsWindow::new().unwrap();
         ui.set_online(true);

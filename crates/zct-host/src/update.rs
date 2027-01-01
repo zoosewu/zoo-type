@@ -73,6 +73,38 @@ pub fn manages_updates() -> bool {
         && zct_core::paths::instance_suffix().is_empty()
 }
 
+/// Windows 安裝根目錄的 `current.txt` 記錄的目前版本（由安裝程式寫入）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    /// 版本資料夾的名稱，正式版就是版號
+    pub version: String,
+    /// 版本資料夾
+    pub dir: PathBuf,
+    /// 服務程序的協定版本
+    pub protocol: u32,
+}
+
+/// 已經換成別的版本：這個程式是還開著的舊版。目前版本、不是用版本資料夾安裝的都是 `None`
+pub fn replaced_by() -> Option<Installed> {
+    let exe = std::env::current_exe().ok()?;
+    let own = exe.parent()?;
+    let root = own.parent()?;
+    let text = std::fs::read_to_string(root.join("current.txt")).ok()?;
+    parse_current(&text, own.file_name()?.to_str()?, root)
+}
+
+/// 第一行資料夾名稱、第二行協定版本；格式不對就當作沒有換版（照常運作）
+fn parse_current(text: &str, own: &str, root: &Path) -> Option<Installed> {
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let version = lines.next()?;
+    let protocol = lines.next()?.parse().ok()?;
+    (!version.eq_ignore_ascii_case(own)).then(|| Installed {
+        version: version.to_owned(),
+        dir: root.join(version),
+        protocol,
+    })
+}
+
 /// 這個程式的版號；預先發行版（`-rc.1`）不參與更新
 fn current() -> Option<Version> {
     Version::parse(env!("CARGO_PKG_VERSION"))
@@ -473,6 +505,22 @@ mod tests {
     use super::*;
 
     const V: Version = Version::new(0, 1, 10);
+
+    #[test]
+    fn current_txt_tells_whether_this_version_was_replaced() {
+        let root = Path::new("ZooType");
+        assert_eq!(parse_current("0.2.0\r\n24\r\n", "0.2.0", root), None);
+        assert_eq!(
+            parse_current("0.3.0\r\n24\r\n", "0.2.0", root),
+            Some(Installed {
+                version: "0.3.0".into(),
+                dir: root.join("0.3.0"),
+                protocol: 24,
+            })
+        );
+        assert_eq!(parse_current("", "0.2.0", root), None);
+        assert_eq!(parse_current("0.3.0\nabc", "0.2.0", root), None);
+    }
 
     fn saved(latest: Option<&str>, last_check: Option<u64>) -> zoo_update::UpdateState {
         zoo_update::UpdateState {
