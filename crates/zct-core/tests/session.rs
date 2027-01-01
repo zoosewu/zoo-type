@@ -1826,6 +1826,39 @@ fn left_right_expand_candidates_into_columns_and_keep_row() {
 }
 
 #[test]
+fn symbol_menu_expands_into_columns_and_can_be_clicked() {
+    let open = || {
+        let mut h = Harness::new();
+        h.press(
+            Key::Char(b'\\'),
+            Mods {
+                shift: true,
+                ..Mods::NONE
+            },
+        );
+        assert_eq!(h.s.preedit().text, "｜");
+        let first = h.press(Key::Down, Mods::NONE).candidates.unwrap();
+        assert!(first.columns.is_empty(), "還沒按 ← → 時不展開");
+        assert!(first.total_pages > 1);
+        h.press(Key::Down, Mods::NONE); // 第 2 行
+        let page = h.press(Key::Right, Mods::NONE).candidates.unwrap();
+        assert_eq!((page.page, page.highlight), (1, 1), "同一行");
+        assert_eq!(page.columns.len(), page.total_pages);
+        assert_eq!(page.columns[0], first.items);
+        assert_eq!(page.columns[1], page.items);
+        (h, page)
+    };
+    let (mut h, page) = open();
+    h.press(Key::Enter, Mods::NONE);
+    assert_eq!(h.s.preedit().text, page.items[1]);
+
+    // 點選另一欄
+    let (mut h, page) = open();
+    h.s.choose_candidate(0, 3);
+    assert_eq!(h.s.preedit().text, page.columns[0][3]);
+}
+
+#[test]
 fn expanded_state_resets_after_selection() {
     let mut h = Harness::new();
     h.type_str("g4");

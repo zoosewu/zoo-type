@@ -231,6 +231,27 @@ struct ListPick {
     items: Vec<String>,
     page: usize,
     highlight: usize,
+    /// 翻過頁：展開成多欄
+    expanded: bool,
+}
+
+/// 展開的各欄（每一頁一欄，一次最多 6 欄）與第一欄是第幾頁
+fn expanded_columns<'a>(
+    items: impl Iterator<Item = &'a String>,
+    per_page: usize,
+    page: usize,
+) -> (Vec<Vec<String>>, usize) {
+    const MAX_COLUMNS: usize = 6;
+    let first = page / MAX_COLUMNS * MAX_COLUMNS;
+    let shown: Vec<String> = items
+        .skip(first * per_page)
+        .take(MAX_COLUMNS * per_page)
+        .cloned()
+        .collect();
+    (
+        shown.chunks(per_page).map(<[String]>::to_vec).collect(),
+        first,
+    )
 }
 
 enum ListAction {
@@ -246,10 +267,11 @@ impl ListPick {
             items,
             page: 0,
             highlight: 0,
+            expanded: false,
         }
     }
 
-    /// ↑ ↓ 移動選擇框（超出本頁就換頁）、← → 空白翻頁、Enter / 數字選擇、Esc 取消
+    /// ↑ ↓ 移動選擇框（超出本頁就換頁）、← → 空白翻頁並展開成多欄（停在同一行）、Enter / 數字選擇、Esc 取消
     fn key(&mut self, ev: &KeyEvent, per_page: usize) -> ListAction {
         let pages = self.items.len().div_ceil(per_page).max(1);
         let len = self.items.len();
@@ -260,7 +282,7 @@ impl ListPick {
                 self.highlight += 1;
                 None
             }
-            Key::Down | Key::Right | Key::PageDown | Key::Space => {
+            Key::Down => {
                 self.page = (self.page + 1) % pages;
                 self.highlight = 0;
                 None
@@ -269,13 +291,17 @@ impl ListPick {
                 self.highlight -= 1;
                 None
             }
-            Key::Up | Key::Left | Key::PageUp => {
+            Key::Up => {
                 self.page = (self.page + pages - 1) % pages;
-                self.highlight = if ev.key == Key::Up {
-                    page_len(self.page) - 1
-                } else {
-                    0
-                };
+                self.highlight = page_len(self.page) - 1;
+                None
+            }
+            Key::Left | Key::Right | Key::Space | Key::PageUp | Key::PageDown => {
+                let forward = matches!(ev.key, Key::Right | Key::Space | Key::PageDown);
+                let step = if forward { 1 } else { pages - 1 };
+                self.page = (self.page + step) % pages;
+                self.highlight = self.highlight.min(page_len(self.page) - 1);
+                self.expanded = pages > 1;
                 None
             }
             Key::Enter => Some(self.highlight),
@@ -295,13 +321,19 @@ impl ListPick {
     fn page(&self, per_page: usize) -> CandidatePage {
         let start = self.page * per_page;
         let items = self.items[start..(start + per_page).min(self.items.len())].to_vec();
+        let (columns, first_column) = if self.expanded {
+            expanded_columns(self.items.iter(), per_page, self.page)
+        } else {
+            (Vec::new(), 0)
+        };
         CandidatePage {
             pinned: vec![false; items.len()],
             items,
             page: self.page,
             total_pages: self.items.len().div_ceil(per_page).max(1),
             highlight: self.highlight,
-            ..Default::default()
+            columns,
+            first_column,
         }
     }
 }
@@ -549,6 +581,12 @@ impl Session {
             }
             pick.list.page = page;
             pick.list.highlight = row;
+        } else if let Some(menu) = self.output_menu.as_mut() {
+            if index >= menu.list.items.len() {
+                return ignored();
+            }
+            menu.list.page = page;
+            menu.list.highlight = row;
         } else if self.editor.is_selecting() {
             if self.menu.as_ref().is_none_or(|m| index >= m.items.len()) {
                 return ignored();
@@ -3032,16 +3070,7 @@ impl Session {
             })
             .collect();
         let (columns, first_column) = if self.expanded {
-            const MAX_COLUMNS: usize = 6;
-            let first = page / MAX_COLUMNS * MAX_COLUMNS;
-            let columns = menu
-                .items
-                .chunks(per_page)
-                .skip(first)
-                .take(MAX_COLUMNS)
-                .map(|c| c.iter().map(|i| i.word.clone()).collect())
-                .collect();
-            (columns, first)
+            expanded_columns(menu.items.iter().map(|i| &i.word), per_page, page)
         } else {
             (Vec::new(), 0)
         };
