@@ -950,7 +950,12 @@ impl Session {
         let Some(c) = self.output_choice().filter(|c| c.cycle > 1) else {
             return false;
         };
-        let next = if c.now + 1 < c.cycle { c.now + 1 } else { 0 };
+        // 還在打的音節換掉之後不再回去：看起來和按鍵（或注音）一樣，會像沒有反應
+        let typed = |f: &OutputForm| !matches!(f, OutputForm::Pending(_));
+        let next = match c.now + 1 {
+            n if n < c.cycle => n,
+            _ => c.forms.iter().position(typed).unwrap_or(0),
+        };
         self.apply_output(c, next);
         true
     }
@@ -1071,15 +1076,17 @@ impl Session {
             if self.raw.is_empty() {
                 return None;
             }
-            let keys = OutputForm::Text(self.cased(&self.raw));
-            let bopomofo = OutputForm::Text(self.editor.syllable_buffer_display());
-            let pending = OutputForm::Pending(self.raw.clone());
-            // 組字區本來就顯示按鍵時，先換成注音才看得出變化
-            let forms = if self.showing_keys() {
-                vec![pending, bopomofo, keys]
-            } else {
-                vec![pending, keys, bopomofo]
-            };
+            // 接著的順序和打完的字一樣：字、按鍵、注音
+            let bopomofo = self.editor.syllable_buffer_display();
+            let word = self.char_form(&bopomofo);
+            let mut texts = [self.cased(&self.raw), bopomofo];
+            // 沒有字、組字區又本來就顯示按鍵：先換成注音才看得出變化
+            if word.is_none() && self.showing_keys() {
+                texts.reverse();
+            }
+            let mut forms = vec![OutputForm::Pending(self.raw.clone())];
+            forms.extend(word);
+            forms.extend(texts.map(OutputForm::Text));
             (cursor, 0, forms)
         } else if let Some(bopomofo) = self
             .english_word
@@ -1091,7 +1098,9 @@ impl Session {
             (cursor - len, len, forms)
         } else {
             let at = self.select_target()?;
-            if let Some(syllable) = self.editor.symbols()[at].to_syllable() {
+            if let Some(target) = self.spaced_word_target(&display, at) {
+                target
+            } else if let Some(syllable) = self.editor.symbols()[at].to_syllable() {
                 let syllable = syllable.to_string();
                 let keys = crate::readings::keys_for(&syllable)?;
                 let typed = self.last_keys.as_deref().filter(|_| at + 1 == cursor);
@@ -1170,13 +1179,34 @@ impl Session {
                 bopomofo.clone()
             };
             forms.push(OutputForm::Text(other));
-            if let Some(word) = self.engine.char_for_reading(&bopomofo)
-                && let Some(keys) = crate::readings::keys_for(&bopomofo)
-            {
-                forms.push(OutputForm::Char { keys, word });
-            }
+            forms.extend(self.char_form(&bopomofo));
         }
         Some((start, end - start, forms))
+    }
+
+    /// 這個讀音最常用的字
+    fn char_form(&self, bopomofo: &str) -> Option<OutputForm> {
+        let word = self.engine.char_for_reading(bopomofo)?;
+        let keys = crate::readings::keys_for(bopomofo)?;
+        Some(OutputForm::Char { keys, word })
+    }
+
+    /// 剛按空白完成的英文單字（`url `），按鍵剛好是一個音節：連同空白（就是一聲）換成中文字與注音
+    fn spaced_word_target(
+        &self,
+        display: &[char],
+        at: usize,
+    ) -> Option<(usize, usize, Vec<OutputForm>)> {
+        if display.get(at) != Some(&' ') || at + 1 != self.editor.cursor() {
+            return None;
+        }
+        let start = at - self.letters_before(at);
+        let word: String = display[start..at].iter().collect();
+        let bopomofo = crate::mixed::one_syllable(&word.to_ascii_lowercase())?;
+        let mut forms = vec![OutputForm::Text(format!("{word} "))];
+        forms.extend(self.char_form(&bopomofo));
+        forms.push(OutputForm::Text(bopomofo));
+        Some((start, at + 1 - start, forms))
     }
 
     fn delete_before_cursor(&mut self, n: usize) {

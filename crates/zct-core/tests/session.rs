@@ -3335,13 +3335,14 @@ fn up_cycles_char_keys_and_bopomofo() {
         ("5 ", &["之", "5", "ㄓ", "之"]),
         ("su3cl3", &["你好", "你cl3", "你ㄏㄠˇ", "你好"]),
         ("us3", &["你", "us3", "ㄋㄧˇ", "你"]), // 按鍵照打的順序
-        ("su3zo", &["你ㄈㄟ", "你zo", "你ㄈㄟ", "你ㄈㄟ", "你zo"]), // 還沒打完
-        ("eu3", &["ㄍㄧˇ", "eu3", "ㄍㄧˇ", "ㄍㄧˇ"]), // 組不成字
+        ("su3zo", &["你ㄈㄟ", "你非", "你zo", "你ㄈㄟ", "你非"]), // 還沒打完
+        ("eu3", &["ㄍㄧˇ", "eu3", "ㄍㄧˇ", "eu3"]), // 組不成字
         ("su3`,", &["你，", "你，"]),           // 符號沒有按鍵可換
         ("hello ", &["hello ", "hello "]),
     ];
     for (keys, want) in cases {
         let mut h = Harness::new();
+        h.s.engine().char_usage('一', "ㄧ"); // 等詞庫統計載入
         h.type_str(keys);
         let mut got = vec![h.text()];
         for _ in 1..want.len() {
@@ -3358,11 +3359,11 @@ fn typing_goes_on_after_up() {
     let cases = [
         ("5 ^m,4", "5月"),
         ("5 ^^g4", "ㄓ是"),
-        ("su^3", "suˇ"),  // 換成文字後，聲調鍵是單獨的符號
-        ("su^^^3", "你"), // 換回還在打的音節：接著打
+        ("su^3", "suˇ"), // 換成文字後，聲調鍵是單獨的符號
     ];
     for (keys, want) in cases {
         let mut h = Harness::new();
+        h.s.engine().char_usage('一', "ㄧ"); // 等詞庫統計載入
         h.type_str(keys);
         assert_eq!(h.text(), want, "{keys}");
     }
@@ -3423,15 +3424,48 @@ fn english_first_up_cycles_too() {
     assert_eq!(h.text(), "ㄑㄤㄍ");
     h.type_str("^u3 ");
     assert_eq!(h.text(), "f;eu3 ");
-    // 組字區顯示按鍵時，先換成注音
+}
+
+/// 剛好也是一個音節的英文（no、url），不管有沒有按空白，都能換成中文、英文、注音；
+/// 組字區顯示按鍵時，每按一次都看得出變化
+#[test]
+fn up_cycles_words_that_are_also_a_syllable() {
+    use zct_core::config::EnglishWords;
+    let cases: [(&str, &[&str]); 7] = [
+        ("no", &["no", "塞", "no", "ㄙㄟ", "塞"]),
+        ("no ", &["塞", "no", "ㄙㄟ", "塞"]),
+        ("url", &["url", "交", "url", "ㄐㄧㄠ", "交"]),
+        ("url ", &["url ", "交", "ㄐㄧㄠ", "url "]),
+        ("su3no", &["你no", "你塞", "你no", "你ㄙㄟ", "你塞"]),
+        ("go", &["go", "ㄕㄟ", "go", "ㄕㄟ"]), // 一聲沒有字
+        ("map ", &["map ", "ㄇㄩㄣ", "map "]),
+    ];
+    for english in [EnglishWords::EnglishFirst, EnglishWords::ChineseFirst] {
+        for (keys, want) in cases {
+            let mut c = show_keys_config(false);
+            c.mixed.english = english;
+            let mut h = Harness::with_config(c);
+            h.s.engine().char_usage('一', "ㄧ"); // 等詞庫統計載入
+            h.type_str(keys);
+            let mut got = vec![h.text()];
+            for _ in 1..want.len() {
+                h.type_str("^");
+                assert!(h.s.candidates().is_none());
+                got.push(h.text());
+            }
+            assert_eq!(got, want, "{english:?} {keys}");
+        }
+    }
+    // 換成英文後接著打空白，不會再變成中文
     let mut h = Harness::with_config(show_keys_config(false));
-    h.type_str("zo");
-    assert_eq!(h.text(), "zo");
-    h.type_str("^");
-    assert_eq!(h.text(), "ㄈㄟ");
-    assert!(h.s.candidates().is_none());
-    h.type_str("^ ");
-    assert_eq!(h.text(), "zo ");
+    h.s.engine().char_usage('一', "ㄧ");
+    h.type_str("no^^ ");
+    assert_eq!(h.text(), "no ");
+    // 還沒打完就按 ↓：也列得出中文
+    let mut h = Harness::with_config(show_keys_config(false));
+    h.s.engine().char_usage('一', "ㄧ");
+    h.type_str("no");
+    assert_eq!(down(&mut h), ["塞", "no", "ㄙㄟ"]);
 }
 
 fn down(h: &mut Harness) -> Vec<String> {
